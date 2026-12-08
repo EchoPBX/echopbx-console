@@ -107,7 +107,7 @@ function App() {
     let active = true
     const refresh = async () => {
       try {
-        const response = await fetch('/v1/dev/status', { cache: 'no-store' })
+        const response = await fetch('/v1/status', { credentials: 'same-origin', cache: 'no-store' })
         if (!response.ok) throw new Error(`Backend returned ${response.status}`)
         const body = (await response.json()) as DevStatus
         if (active) {
