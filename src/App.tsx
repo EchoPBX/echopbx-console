@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router'
 import {
   Activity,
@@ -26,6 +26,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { EchoSoftphone, type CallInfo, type PhoneState, type SoftphoneCredentials } from '@/lib/softphone'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -39,6 +40,7 @@ type AriStatus = {
 type DevStatus = {
   service: string
   time: string
+  state?: string
   asterisk_ari?: AriStatus
   asterisk_realtime?: { state: string; last_error?: string }
   database?: { state: string; method: string; checked_at?: string }
@@ -59,7 +61,6 @@ const keys = [
 
 function App() {
   const location = useLocation()
-  const [status, setStatus] = useState<DevStatus | null>(null)
   const [loadState, setLoadState] = useState<LoadState>('loading')
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null)
   const [number, setNumber] = useState('')
@@ -74,6 +75,9 @@ function App() {
   const [callExtensionID, setCallExtensionID] = useState('')
   const softphones = useRef(new Map<string, EchoSoftphone>())
   const [authenticated, setAuthenticated] = useState<boolean | null>(null)
+  const [userRole, setUserRole] = useState('agent')
+  const [userPermissions, setUserPermissions] = useState<string[]>([])
+  const [profile, setProfile] = useState({ name: '', email: '' })
   const assignedExtensionsQuery = useQuery({
     queryKey: ['myExtensions'],
     enabled: authenticated === true,
@@ -98,7 +102,7 @@ function App() {
   useEffect(() => {
     let active = true
     fetch('/v1/auth/me', { credentials: 'same-origin', cache: 'no-store' })
-      .then((response) => { if (active) setAuthenticated(response.ok) })
+      .then(async (response) => { if (active) { setAuthenticated(response.ok); if (response.ok) { const user = await response.json() as { role?: string; permissions?: string[]; name?: string; email?: string }; setUserRole(user.role ?? 'agent'); setUserPermissions(user.permissions ?? []); setProfile({ name: user.name?.trim() || 'Signed-in user', email: user.email?.trim() || '' }) } } })
       .catch(() => { if (active) setAuthenticated(false) })
     return () => { active = false }
   }, [])
@@ -109,16 +113,14 @@ function App() {
       try {
         const response = await fetch('/v1/status', { credentials: 'same-origin', cache: 'no-store' })
         if (!response.ok) throw new Error(`Backend returned ${response.status}`)
-        const body = (await response.json()) as DevStatus
+        await response.json()
         if (active) {
-          setStatus(body)
           setLoadState('online')
           setUpdatedAt(new Date())
         }
       } catch {
         if (active) {
           setLoadState('offline')
-          setStatus(null)
         }
       }
     }
@@ -130,9 +132,11 @@ function App() {
     }
   }, [])
 
-  const ari = status?.asterisk_ari
-  const database = status?.database
-  const ariConnected = ari?.state === 'connected'
+  // Role strings are authoritative server data; normalize casing/whitespace
+  // so legacy rows such as `Owner` still receive the expected admin console.
+  const isAdmin = ['owner', 'admin'].includes(userRole.trim().toLowerCase())
+  const canRegisterExtensions = isAdmin || userPermissions.includes('calls.register_extension')
+  const canPlaceCalls = isAdmin || userPermissions.includes('calls.make_call')
   const appendDigit = (digit: string) => setNumber((current) => `${current}${digit}`.slice(0, 32))
   const getSoftphone = (extension: ExtensionItem) => {
     let client = softphones.current.get(extension.id)
@@ -220,7 +224,7 @@ function App() {
   return (
     <TooltipProvider>
       <SidebarProvider defaultOpen={true}>
-        <AppSidebar onLogout={signOut} />
+        <AppSidebar onLogout={signOut} isAdmin={isAdmin} permissions={userPermissions} user={profile} />
         <SidebarInset className="min-h-svh bg-background">
       <main className="min-h-svh px-5 pb-8 sm:px-8 lg:px-10">
         <header className="flex h-[68px] items-center justify-between border-b border-border">
@@ -231,22 +235,22 @@ function App() {
           <div className="flex items-center gap-3">
             <div className="hidden items-center gap-2 text-xs text-muted-foreground sm:flex" aria-live="polite">
               <span className={`size-2 rounded-full ${loadState === 'online' ? 'bg-connected' : loadState === 'offline' ? 'bg-fault' : 'bg-signal-amber'}`} />
-              {loadState === 'online' ? 'Live status' : loadState === 'offline' ? 'Backend unavailable' : 'Connecting'}
+              {loadState === 'online' ? 'System up' : loadState === 'offline' ? 'System unavailable' : 'Connecting'}
               {updatedAt && <span className="font-mono text-[11px]">{updatedAt.toLocaleTimeString()}</span>}
             </div>
-            <Button variant="ghost" size="sm" className="gap-2 text-muted-foreground" onClick={() => setVoiceOpen(true)}>
+            {canRegisterExtensions && <Button variant="ghost" size="sm" className="gap-2 text-muted-foreground" onClick={() => setVoiceOpen(true)}>
               <AudioLines className="size-4" /><span>Voice</span><span className={`size-2 rounded-full ${phoneReady ? 'bg-connected' : 'bg-muted-foreground/40'}`} />
-            </Button>
+            </Button>}
             {phoneReady && <Button variant="outline" size="sm" className="gap-2" onClick={() => setPhoneOpen(true)}>
               <Phone className="size-4" /><span className="hidden sm:inline">Phone</span>
             </Button>}
             <Sheet open={phoneOpen && phoneReady} onOpenChange={setPhoneOpen}>
               <SheetContent className="w-full overflow-y-auto border-0 bg-transparent p-3 sm:max-w-[390px]">
                 <SheetHeader className="sr-only"><SheetTitle>Softphone</SheetTitle><SheetDescription>Place a call using a registered extension.</SheetDescription></SheetHeader>
-                {selectedExtension && <PhoneDock number={number} setNumber={setNumber} appendDigit={appendDigit} phoneState={phoneState} phoneMessage={phoneMessage} extension={selectedExtension} registeredExtensions={registeredExtensions} onSelectExtension={setSelectedExtensionID} onCall={startCall} />}
+                {selectedExtension && <PhoneDock number={number} setNumber={setNumber} appendDigit={appendDigit} phoneState={phoneState} phoneMessage={phoneMessage} extension={selectedExtension} registeredExtensions={registeredExtensions} onSelectExtension={setSelectedExtensionID} onCall={startCall} canPlaceCalls={canPlaceCalls} />}
               </SheetContent>
             </Sheet>
-            <VoiceDialog
+            {canRegisterExtensions && <VoiceDialog
               open={voiceOpen}
               onOpenChange={setVoiceOpen}
               extensions={provisionedExtensions}
@@ -258,7 +262,7 @@ function App() {
               onRegister={connectExtension}
               onUnregister={disconnectExtension}
               onOpenPhone={() => { setVoiceOpen(false); setPhoneOpen(true) }}
-            />
+            />}
             <Button type="button" variant="ghost" size="icon" aria-label="Sign out" title="Sign out" onClick={signOut}><LogOut className="size-4"/></Button>
           </div>
         </header>
@@ -277,7 +281,7 @@ function App() {
           </div>
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <Activity className="size-4" aria-hidden="true" />
-            <span>{ariConnected ? 'Asterisk is ready' : 'Checking Asterisk connection'}</span>
+            <span>{loadState === 'online' ? 'System is up' : loadState === 'offline' ? 'System is unavailable' : 'Checking system status'}</span>
           </div>
         </section>
 
@@ -287,59 +291,18 @@ function App() {
               <div className="absolute -right-20 -top-28 size-80 rounded-full border border-white/[0.07] shadow-[0_0_0_32px_rgba(255,255,255,0.02),0_0_0_64px_rgba(255,255,255,0.015)]" aria-hidden="true" />
               <div className="relative flex flex-col justify-between gap-7 md:flex-row md:items-end">
                 <div className="max-w-lg">
-                  <Badge className={`mb-4 border-0 ${ariConnected ? 'bg-connected/20 text-emerald-200' : 'bg-signal-amber/20 text-amber-100'}`}>
-                    <span className={`mr-1.5 size-1.5 rounded-full ${ariConnected ? 'bg-emerald-300' : 'bg-signal-amber'}`} />
-                    {loadState === 'offline' ? 'Gateway offline' : ariConnected ? 'Asterisk connected' : 'Asterisk connection pending'}
+                  <Badge className={`mb-4 border-0 ${loadState === 'online' ? 'bg-connected/20 text-emerald-200' : 'bg-signal-amber/20 text-amber-100'}`}>
+                    <span className={`mr-1.5 size-1.5 rounded-full ${loadState === 'online' ? 'bg-emerald-300' : 'bg-signal-amber'}`} />
+                    {loadState === 'offline' ? 'System unavailable' : 'System up'}
                   </Badge>
                   <h2 id="connection-title" className="text-2xl font-semibold tracking-tight sm:text-[28px]">
-                    {loadState === 'offline' ? 'Start the EchoPBX gateway' : ariConnected ? 'Ready when you are.' : 'Connecting your phone system.'}
+                    {loadState === 'offline' ? 'EchoPBX is unavailable' : 'Ready when you are.'}
                   </h2>
                   <p className="mt-3 max-w-md text-sm leading-6 text-slate-300">
-                    {loadState === 'offline'
-                      ? 'Start the gateway to view live system status.'
-                      : ariConnected
-                        ? 'The gateway is listening to Asterisk events. Open Phone to register an assigned extension; browser calls require SIP-over-WSS and TURN to be configured.'
-                        : 'The console will update automatically when the ARI link is available.'}
+                    {loadState === 'offline' ? 'Please try again in a moment.' : 'Open Voice to connect an assigned line, then place and receive calls from your desk.'}
                   </p>
                 </div>
-                <div className="flex gap-8 border-t border-white/15 pt-5 md:border-l md:border-t-0 md:pl-7 md:pt-0">
-                  <Stat label="ARI events" value={ari?.event_count ?? '—'} />
-                  <Stat label="Last event" value={ari?.last_event ? new Date(ari.last_event).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'No events'} mono />
-                </div>
-              </div>
-            </section>
-
-            <section aria-labelledby="systems-title">
-              <div className="mb-4 flex items-end justify-between">
-                <div>
-                  <h2 id="systems-title" className="text-lg font-semibold tracking-tight">System connections</h2>
-                  <p className="mt-1 text-sm text-muted-foreground">Private links used by the EchoPBX gateway.</p>
-                </div>
-                <span className="text-xs text-muted-foreground">Refreshes every 3 seconds</span>
-              </div>
-              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                <ConnectionCard
-                  title="Asterisk ARI"
-                  description="Gateway event connection"
-                  state={ari?.state ?? 'unknown'}
-                  method="Read-only account"
-                  icon={<AudioLines className="size-4" />}
-                />
-                <ConnectionCard
-                  title="EchoPBX database"
-                  description="Application configuration store"
-                  state={database?.state ?? 'unknown'}
-                  method="Read-only SELECT 1 probe"
-                  icon={<Activity className="size-4" />}
-                />
-                <ConnectionCard
-                  title="Asterisk Realtime"
-                  description="PJSIP and internal dialplan projection"
-                  state={status?.asterisk_realtime?.state ?? 'unknown'}
-                  method="Separate projection database"
-                  detail={status?.asterisk_realtime?.last_error}
-                  icon={<Activity className="size-4" />}
-                />
+                <div className="flex items-center gap-2 border-t border-white/15 pt-5 text-sm md:border-l md:border-t-0 md:pl-7 md:pt-0"><span className={`size-2 rounded-full ${loadState === 'online' ? 'bg-emerald-300' : 'bg-signal-amber'}`} />{loadState === 'online' ? 'Available' : 'Unavailable'}</div>
               </div>
             </section>
 
@@ -370,13 +333,15 @@ function App() {
         </footer>
             </>
           } />
-          <Route path="/users" element={<UsersPage />} />
-          <Route path="/users/:userID" element={<UserDetailRoute />} />
-          <Route path="/extensions" element={<ExtensionsPage />} />
-          <Route path="/extensions/:extensionID" element={<ExtensionDetailRoute />} />
-          <Route path="/dialplan" element={<DialplanPage />} />
-          <Route path="/history" element={<RouteScreen path="/history" />} />
+          <Route path="/users" element={userPermissions.includes('users.manage') || isAdmin ? <UsersPage /> : <Navigate to="/" replace />} />
+          <Route path="/users/:userID" element={userPermissions.includes('users.manage') || isAdmin ? <UserDetailRoute /> : <Navigate to="/" replace />} />
+          <Route path="/extensions" element={userPermissions.includes('extensions.manage') || isAdmin ? <ExtensionsPage /> : <Navigate to="/" replace />} />
+          <Route path="/extensions/:extensionID" element={userPermissions.includes('extensions.manage') || isAdmin ? <ExtensionDetailRoute /> : <Navigate to="/" replace />} />
+          <Route path="/dialplan" element={userPermissions.includes('dialplans.manage') || isAdmin ? <DialplanPage /> : <Navigate to="/" replace />} />
+          <Route path="/history" element={userPermissions.includes('calls.history.view') || isAdmin ? <RouteScreen path="/history" /> : <Navigate to="/" replace />} />
           <Route path="/settings" element={<RouteScreen path="/settings" />} />
+          <Route path="/settings/roles" element={userPermissions.includes('system.roles.manage') || isAdmin ? <RolesPage /> : <Navigate to="/" replace />} />
+          <Route path="/settings/state" element={userPermissions.includes('system.state.view') || isAdmin ? <SystemStatePage /> : <Navigate to="/" replace />} />
           <Route path="*" element={<RouteScreen path={location.pathname} />} />
         </Routes>
       </main>
@@ -385,6 +350,46 @@ function App() {
     </TooltipProvider>
   )
 }
+
+type RoleRecord = { name: string; description: string; systemRole: boolean; permissions: string[] }
+const permissionGroups = [
+  { title: 'Calls', items: [{ key: 'calls.register_extension', label: 'Register an extension', help: 'Connect an assigned line to the web phone.' }, { key: 'calls.make_call', label: 'Place calls', help: 'Start outbound calls from the Call Desk.' }, { key: 'calls.history.view', label: 'View call history', help: 'See recent and past calls.' }] },
+  { title: 'Users', items: [{ key: 'users.manage', label: 'Manage users', help: 'View user accounts, assign roles, and assign extensions.' }] },
+  { title: 'Extensions', items: [{ key: 'extensions.manage', label: 'Manage extensions', help: 'Create, view, update, and provision extensions.' }] },
+  { title: 'Dialplans', items: [{ key: 'dialplans.manage', label: 'Manage dialplans', help: 'View and manage call routing rules.' }] },
+  { title: 'System', items: [{ key: 'trunks.manage', label: 'Manage SIP trunks', help: 'Configure carrier connections.' }, { key: 'system.roles.manage', label: 'Manage roles', help: 'Create roles and choose their permissions.' }, { key: 'system.state.view', label: 'View system state', help: 'See service metrics and connection diagnostics.' }] },
+]
+function RolesPage() {
+  const [roles,setRoles]=useState<RoleRecord[]>([]), [permissions,setPermissions]=useState<string[]>([])
+  const [catalogReady,setCatalogReady]=useState(false)
+  const [name,setName]=useState(''), [description,setDescription]=useState(''), [selected,setSelected]=useState<string[]>([]), [editing,setEditing]=useState(''), [error,setError]=useState(''), [notice,setNotice]=useState('')
+  const [dialogOpen,setDialogOpen]=useState(false)
+  const [viewRole,setViewRole]=useState<RoleRecord|null>(null)
+  const load=async()=>{
+    setError('')
+    const [rolesResponse,permissionsResponse]=await Promise.all([fetch('/v1/roles',{credentials:'same-origin'}),fetch('/v1/permissions',{credentials:'same-origin'})])
+    const failures:string[]=[]
+    if(rolesResponse.ok){const result=await rolesResponse.json() as RoleRecord[];const aliases:Record<string,string[]>={'calls.use':['calls.register_extension','calls.make_call'],'history.view':['calls.history.view'],'dialplan.manage':['dialplans.manage']};setRoles(result.map(role=>({...role,permissions:role.permissions.flatMap(p=>aliases[p]??[p])})))}
+    else failures.push(`Roles API returned HTTP ${rolesResponse.status}.`)
+    if(permissionsResponse.ok){const result=await permissionsResponse.json() as string[];const required=permissionGroups.flatMap(group=>group.items.map(item=>item.key));const ready=required.every(key=>result.includes(key));setCatalogReady(ready);setPermissions(result.filter(key=>required.includes(key)));if(!ready)failures.push('The gateway permission catalog is outdated or incomplete. Deploy the updated gateway and apply migration 007.')}
+    else failures.push(`Permission catalog API returned HTTP ${permissionsResponse.status}.`)
+    if(failures.length)setError(`${failures.join(' ')} Confirm the latest gateway is running and migrations 006/007 are applied to its database.`)
+  }
+  useEffect(()=>{void load().catch(e=>setError(e instanceof Error?e.message:'Could not load roles.'))},[])
+  const reset=()=>{setName('');setDescription('');setSelected([]);setEditing('');setError('')}
+  const save=async(e:FormEvent)=>{e.preventDefault();setError('');const response=await fetch(editing?`/v1/roles/${encodeURIComponent(editing)}`:'/v1/roles',{method:editing?'PUT':'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,description,permissions:selected})});if(!response.ok){setError((await response.text())||'Could not save role.');return}reset();setDialogOpen(false);setNotice('Role saved.');await load()}
+  const edit=(role:RoleRecord)=>{setError('');setEditing(role.name);setName(role.name);setDescription(role.description);setSelected(role.permissions);setDialogOpen(true)}
+  const add=()=>{reset();setDialogOpen(true)}
+  const remove=async(role:RoleRecord)=>{if(role.systemRole)return;if(!window.confirm(`Delete role “${role.name}”?`))return;const response=await fetch(`/v1/roles/${encodeURIComponent(role.name)}`,{method:'DELETE',credentials:'same-origin'});if(!response.ok){setError((await response.text())||'Could not delete role.');return}await load()}
+  return <section className="py-8"><div className="flex flex-wrap items-end justify-between gap-4"><div><p className="text-sm font-medium text-connected">System settings</p><h1 className="mt-2 text-3xl font-semibold tracking-tight">Roles</h1><p className="mt-2 text-sm text-muted-foreground">Create roles and grant only the access each team needs.</p></div><Button onClick={add}>Add role</Button></div>
+    {(error||notice)&&<p role={error?'alert':'status'} className="mt-5 text-sm">{error||notice}</p>}
+    <Card className="mt-7 shadow-none"><CardHeader><CardTitle>Available roles</CardTitle><CardDescription>System roles are read-only. View them to inspect their access; custom roles can be edited or deleted. Assign roles to users in Users.</CardDescription></CardHeader><CardContent className="space-y-3">{roles.map(role=><div key={role.name} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4"><div><p className="font-medium">{role.name} {role.systemRole&&<Badge variant="secondary">System role · read-only</Badge>}</p><p className="text-sm text-muted-foreground">{role.description||'No description'} · {role.permissions.length} permissions</p></div><div className="flex gap-2">{role.systemRole?<Button variant="outline" size="sm" onClick={()=>setViewRole(role)}>View details</Button>:<><Button variant="outline" size="sm" onClick={()=>edit(role)}>Edit</Button><Button variant="ghost" size="sm" onClick={()=>void remove(role)}>Delete</Button></>}</div></div>)}{roles.length===0&&<div className="rounded-lg border border-dashed p-6 text-sm text-muted-foreground"><p className="font-medium text-foreground">No roles were returned by the gateway.</p><p className="mt-1">Confirm migration 006 created the roles table and seeded owner, admin, supervisor, and agent in the same database used by EchoPBX.</p></div>}{permissions.length===0&&<p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">The gateway returned no permission catalog. The role editor needs the updated gateway API before permissions can be configured.</p>}</CardContent></Card>
+    <Dialog open={dialogOpen} onOpenChange={open=>{setDialogOpen(open);if(!open)reset()}}><DialogContent><DialogHeader><DialogTitle>{editing?'Edit role':'Add role'}</DialogTitle><DialogDescription>Choose a clear name, then grant only the actions this role needs.</DialogDescription></DialogHeader><form onSubmit={save} className="space-y-5"><div className="grid gap-4 sm:grid-cols-2"><label className="block text-sm font-medium">Role name<Input className="mt-1" value={name} onChange={e=>setName(e.target.value)} disabled={!!editing} required minLength={2} maxLength={40}/></label><label className="block text-sm font-medium">Description<Input className="mt-1" value={description} onChange={e=>setDescription(e.target.value)} maxLength={240}/></label></div><fieldset><legend className="mb-3 text-sm font-semibold">Permissions</legend>{permissions.length===0?<p className="rounded-md bg-secondary p-3 text-sm text-muted-foreground">No current permissions were provided by the gateway. Deploy the updated gateway and apply migration 007.</p>:<div className="grid gap-3 sm:grid-cols-2">{permissionGroups.map(group=><section key={group.title} className="rounded-lg border border-border p-3"><h3 className="mb-2 text-sm font-semibold">{group.title}</h3>{group.items.filter(item=>permissions.includes(item.key)).map(item=><label key={item.key} className="flex cursor-pointer gap-2 border-t border-border py-2.5"><input className="mt-1 accent-primary" type="checkbox" checked={selected.includes(item.key)} onChange={e=>setSelected(current=>e.target.checked?[...current,item.key]:current.filter(value=>value!==item.key))}/><span><span className="block text-sm font-medium">{item.label}</span><span className="block text-xs leading-5 text-muted-foreground">{item.help}</span></span></label>)}</section>)}</div>}</fieldset>{error&&<p role="alert" className="text-sm text-fault">{error}</p>}<div className="flex justify-end gap-2 border-t border-border pt-4"><Button type="button" variant="outline" onClick={()=>setDialogOpen(false)}>Cancel</Button><Button type="submit" disabled={!catalogReady}>{editing?'Save changes':'Create role'}</Button></div></form></DialogContent></Dialog>
+    <Dialog open={viewRole!==null} onOpenChange={open=>{if(!open)setViewRole(null)}}><DialogContent><DialogHeader><DialogTitle>{viewRole?.name} <Badge variant="secondary" className="ml-2">System role</Badge></DialogTitle><DialogDescription>{viewRole?.description||'Built-in role'} · Read-only. System roles cannot be changed or deleted.</DialogDescription></DialogHeader><div className="grid gap-3 sm:grid-cols-2">{permissionGroups.map(group=><section key={group.title} className="rounded-lg border border-border p-3"><h3 className="mb-2 text-sm font-semibold">{group.title}</h3>{group.items.filter(item=>permissions.includes(item.key)).map(item=>{const granted=!!viewRole?.permissions.includes(item.key);return <div key={item.key} className="flex gap-2 border-t border-border py-2.5"><span aria-label={granted?'Granted':'Not granted'} className={`mt-0.5 grid size-4 shrink-0 place-items-center rounded-full text-[10px] ${granted?'bg-connected/15 text-connected':'bg-muted text-muted-foreground'}`}>{granted?'✓':'–'}</span><span><span className="block text-sm font-medium">{item.label}</span><span className="block text-xs leading-5 text-muted-foreground">{granted?item.help:'Not granted'}</span></span></div>})}</section>)}</div><div className="flex justify-end border-t border-border pt-4"><Button variant="outline" onClick={()=>setViewRole(null)}>Close</Button></div></DialogContent></Dialog>
+  </section>
+}
+
+function SystemStatePage(){const [data,setData]=useState<DevStatus|null>(null),[error,setError]=useState('');useEffect(()=>{let alive=true;const load=()=>fetch('/v1/system/state',{credentials:'same-origin',cache:'no-store'}).then(async r=>{if(!r.ok)throw new Error('Could not load system diagnostics.');const value=await r.json();if(alive)setData(value)}).catch(e=>alive&&setError(e.message));void load();const timer=window.setInterval(load,5000);return()=>{alive=false;window.clearInterval(timer)}},[]);const rows=[['EchoPBX service',data?.service??'loading'],['Asterisk ARI',data?.asterisk_ari?.state??'unknown'],['EchoPBX database',data?.database?.state??'unknown'],['Asterisk Realtime',data?.asterisk_realtime?.state??'unknown'],['ARI events',String(data?.asterisk_ari?.event_count??'—')],['Last ARI event',data?.asterisk_ari?.last_event??'—']];return <section className="py-8"><p className="text-sm font-medium text-connected">System settings</p><h1 className="mt-2 text-3xl font-semibold tracking-tight">System state</h1><p className="mt-2 text-sm text-muted-foreground">Live service health and connection diagnostics. Visible to administrators only.</p>{error&&<p role="alert" className="mt-5 text-sm text-fault">{error}</p>}<div className="mt-7 grid gap-3 md:grid-cols-2">{rows.map(([label,value])=><Card key={label}><CardHeader className="pb-2"><CardDescription>{label}</CardDescription><CardTitle className="text-xl">{value}</CardTitle></CardHeader></Card>)}</div></section>}
 
 function RouteScreen({ path }: { path: string }) {
   const pages: Record<string, { title: string; description: string; action: string }> = {
@@ -440,6 +445,7 @@ function UserDetailRoute() {
 
 function UserDetailPage({ userID }: { userID: string }) {
   const [user, setUser] = useState<UserItem | null>(null)
+  const [availableRoles, setAvailableRoles] = useState<{name:string;description:string}[]>([])
   const [extensions, setExtensions] = useState<ExtensionItem[]>([])
   const [assigned, setAssigned] = useState<ExtensionItem[]>([])
   const [extensionID, setExtensionID] = useState('')
@@ -449,21 +455,24 @@ function UserDetailPage({ userID }: { userID: string }) {
 
   const load = async () => {
     setError('')
-    const [userResponse, extensionResponse, assignmentResponse] = await Promise.all([
+    const [userResponse, extensionResponse, assignmentResponse, rolesResponse] = await Promise.all([
       fetch(`/v1/users/${userID}`, { credentials: 'same-origin' }),
       fetch('/v1/extensions', { credentials: 'same-origin' }),
       fetch(`/v1/users/${userID}/extensions`, { credentials: 'same-origin' }),
+      fetch('/v1/roles/assignable', { credentials: 'same-origin' }),
     ])
     if (userResponse.status === 404) throw new Error('This user was not found or is inactive.')
-    if (!userResponse.ok || !extensionResponse.ok || !assignmentResponse.ok) throw new Error('You need an administrator account to view and manage this user.')
-    const [nextUser, nextExtensions, nextAssigned] = await Promise.all([
+    if (!userResponse.ok || !extensionResponse.ok || !assignmentResponse.ok || !rolesResponse.ok) throw new Error('You need the user management permission to view and manage this user.')
+    const [nextUser, nextExtensions, nextAssigned, nextRoles] = await Promise.all([
       userResponse.json() as Promise<UserItem>,
       extensionResponse.json() as Promise<ExtensionItem[]>,
       assignmentResponse.json() as Promise<ExtensionItem[]>,
+      rolesResponse.json() as Promise<{name:string;description:string}[]>,
     ])
     setUser(nextUser)
     setExtensions(nextExtensions)
     setAssigned(nextAssigned)
+    setAvailableRoles(nextRoles)
   }
 
   useEffect(() => {
@@ -488,13 +497,25 @@ function UserDetailPage({ userID }: { userID: string }) {
     }
   }
 
+  const updateRole = async (role: string) => {
+    if (!user || role === user.role) return
+    setBusy(true); setError('')
+    try {
+      const response = await fetch(`/v1/users/${userID}/role`, { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role }) })
+      if (!response.ok) throw new Error((await response.text()) || 'Could not change this user’s role.')
+      setUser({ ...user, role })
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not change this user’s role.') }
+    finally { setBusy(false) }
+  }
+
   return <section className="py-8">
     <Link to="/users" className="text-sm font-medium text-connected hover:underline">← Users</Link>
     {loading ? <p className="mt-8 text-sm text-muted-foreground">Loading user details…</p> : error && !user ? <p role="alert" className="mt-6 rounded-lg border border-fault/30 bg-fault/5 p-3 text-sm text-fault">{error}</p> : user && <>
       <p className="mt-6 text-sm font-medium text-connected">Configuration / Users</p>
       <h1 className="mt-2 text-3xl font-semibold tracking-tight">{user.name}</h1>
-      <p className="mt-2 text-sm text-muted-foreground">{user.email} · <span className="capitalize">{user.role}</span></p>
+      <p className="mt-2 text-sm text-muted-foreground">{user.email}</p>
       {error && <p role="alert" className="mt-5 rounded-lg border border-fault/30 bg-fault/5 p-3 text-sm text-fault">{error}</p>}
+      <Card className="mt-6 max-w-xl shadow-none"><CardHeader><CardTitle className="text-base">Access role</CardTitle><CardDescription>Choose what this user can see and manage in EchoPBX.</CardDescription></CardHeader><CardContent><Select value={user.role} onValueChange={value=>void updateRole(value)} disabled={busy}><SelectTrigger aria-label="User role"><SelectValue /></SelectTrigger><SelectContent>{availableRoles.map(role=><SelectItem key={role.name} value={role.name}>{role.name}{role.description?` — ${role.description}`:''}</SelectItem>)}</SelectContent></Select></CardContent></Card>
       <Card className="mt-7 shadow-none"><CardHeader><CardTitle className="text-base">Assigned extensions</CardTitle><CardDescription>Choose which internal extensions this user can use in the web phone.</CardDescription></CardHeader><CardContent>
         <ul className="divide-y divide-border">{assigned.map(extension => <li key={extension.id} className="flex items-center gap-3 py-3"><span className="font-mono text-sm">{extension.number}</span><span className="text-sm text-muted-foreground">{extension.name}</span><Button size="sm" variant="outline" className="ml-auto" disabled={busy} onClick={() => void updateAssignment(extension.id, 'DELETE')}>Remove</Button></li>)}</ul>
         {!assigned.length && <p className="py-4 text-sm text-muted-foreground">No internal extension is assigned to this user.</p>}
@@ -708,33 +729,7 @@ function ActiveCallBanner({ call, state, muted, message, onAnswer, onHangup, onT
   )
 }
 
-function Stat({ label, value, mono = false }: { label: string; value: string | number; mono?: boolean }) {
-  return <div className="min-w-20"><p className="text-xs text-slate-400">{label}</p><p className={`mt-2 text-lg font-semibold text-white ${mono ? 'font-mono text-sm' : ''}`}>{value}</p></div>
-}
-
-function ConnectionCard({ title, description, state, method, detail, icon }: { title: string; description: string; state: string; method: string; detail?: string; icon: ReactNode }) {
-  const healthy = state === 'connected'
-  const unavailable = state === 'unavailable' || state === 'disconnected'
-  return (
-    <Card className="border-border/80 shadow-none">
-      <CardContent className="flex items-center gap-3 p-4">
-        <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-secondary text-secondary-foreground">{icon}</div>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium">{title}</p>
-          <p className="mt-1 truncate text-xs text-muted-foreground">{method}</p>
-          {detail && <p className="mt-1 line-clamp-2 text-xs text-fault" title={detail}>{detail}</p>}
-        </div>
-        <Badge variant="outline" className={healthy ? 'border-connected/30 bg-connected/5 text-connected' : unavailable ? 'border-fault/30 bg-fault/5 text-fault' : 'text-muted-foreground'}>
-          <span className={`mr-1.5 size-1.5 rounded-full ${healthy ? 'bg-connected' : unavailable ? 'bg-fault' : 'bg-signal-amber'}`} />
-          {healthy ? 'Connected' : state === 'unknown' ? 'Checking' : state.replace('_', ' ')}
-        </Badge>
-        <span className="sr-only">{description}</span>
-      </CardContent>
-    </Card>
-  )
-}
-
-function PhoneDock({ number, setNumber, appendDigit, phoneState, phoneMessage, extension, registeredExtensions, onSelectExtension, onCall }: { number: string; setNumber: (value: string) => void; appendDigit: (digit: string) => void; phoneState: PhoneState; phoneMessage: string; extension: ExtensionItem; registeredExtensions: ExtensionItem[]; onSelectExtension: (id: string) => void; onCall: (extension: ExtensionItem, destination: string) => Promise<void> }) {
+function PhoneDock({ number, setNumber, appendDigit, phoneState, phoneMessage, extension, registeredExtensions, onSelectExtension, onCall, canPlaceCalls }: { number: string; setNumber: (value: string) => void; appendDigit: (digit: string) => void; phoneState: PhoneState; phoneMessage: string; extension: ExtensionItem; registeredExtensions: ExtensionItem[]; onSelectExtension: (id: string) => void; onCall: (extension: ExtensionItem, destination: string) => Promise<void>; canPlaceCalls: boolean }) {
   const [dialError,setDialError]=useState('')
   const busy=['connecting','reconnecting','registering','calling','ringing','ending'].includes(phoneState)
   const statusLabel=phoneState==='registered'?'Ready':phoneState==='in_call'?'In call':phoneState==='offline'?'Offline':phoneState==='error'?'Unavailable':phoneState[0].toUpperCase()+phoneState.slice(1)
@@ -781,7 +776,7 @@ function PhoneDock({ number, setNumber, appendDigit, phoneState, phoneMessage, e
             </Button>
           ))}
         </div>
-        <Button type="button" disabled={!number.trim()||busy||phoneState==='in_call'} onClick={()=>{setDialError('');void onCall(extension,number).catch((error)=>setDialError(error instanceof Error?error.message:'Could not start call'))}} className="h-11 w-full gap-2 bg-signal-amber text-control-room hover:bg-signal-amber/90 disabled:bg-white/10 disabled:text-slate-400">
+        <Button type="button" disabled={!canPlaceCalls||!number.trim()||busy||phoneState==='in_call'} onClick={()=>{setDialError('');void onCall(extension,number).catch((error)=>setDialError(error instanceof Error?error.message:'Could not start call'))}} className="h-11 w-full gap-2 bg-signal-amber text-control-room hover:bg-signal-amber/90 disabled:bg-white/10 disabled:text-slate-400">
             <PhoneCall className="size-4" /> Call
         </Button>
         <p className="text-center text-xs leading-5 text-slate-300">Extension registered. You can now place a call.</p>

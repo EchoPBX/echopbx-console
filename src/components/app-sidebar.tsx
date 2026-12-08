@@ -7,6 +7,7 @@ import {
   Settings2Icon,
   UsersRoundIcon,
   ChevronLeftIcon,
+  ActivityIcon,
 } from "lucide-react"
 
 import { NavMain } from "@/components/nav-main"
@@ -22,7 +23,6 @@ import {
 } from "@/components/ui/sidebar"
 
 const data = {
-  user: { name: "Mario", email: "Local development", avatar: "" },
   navMain: [
     { title: "Call desk", url: "/", icon: <LayoutDashboardIcon />, isActive: true },
     { title: "Call history", url: "/history", icon: <AudioLinesIcon /> },
@@ -37,8 +37,9 @@ const data = {
     { title: "Help & support", url: "/#help", icon: <HeadphonesIcon /> },
   ],
 }
+const configPermissionByURL: Record<string, string> = { '/users': 'users.manage', '/extensions': 'extensions.manage', '/dialplan': 'dialplans.manage' }
 
-export function AppSidebar({ onLogout, ...props }: React.ComponentProps<typeof Sidebar> & { onLogout: () => void }) {
+export function AppSidebar({ onLogout, isAdmin = false, permissions = [], user, ...props }: React.ComponentProps<typeof Sidebar> & { onLogout: () => void; isAdmin?: boolean; permissions?: string[]; user: { name: string; email: string } }) {
   const { toggleSidebar, state } = useSidebar()
   const expanded = state === "expanded"
 
@@ -59,9 +60,13 @@ export function AppSidebar({ onLogout, ...props }: React.ComponentProps<typeof S
         </div>
       </SidebarHeader>
       <SidebarContent className="relative">
-        <NavMain items={data.navMain} />
-        <NavConfiguration items={data.configuration} />
-        <NavSecondary items={data.navSecondary} className="mt-auto" />
+        <NavMain items={data.navMain.filter(item => item.url !== '/history' || isAdmin || permissions.includes('calls.history.view'))} />
+        <NavConfiguration items={data.configuration.filter(item => isAdmin || permissions.includes(configPermissionByURL[item.url]))} />
+        <NavSecondary items={[
+          ...(permissions.includes('system.roles.manage') || isAdmin ? [{ title: "Roles", url: "/settings/roles", icon: <UsersRoundIcon /> }] : []),
+          ...(permissions.includes('system.state.view') || isAdmin ? [{ title: "System state", url: "/settings/state", icon: <ActivityIcon /> }] : []),
+          data.navSecondary[1],
+        ]} className="mt-auto" />
         <button
           type="button"
           onClick={toggleSidebar}
@@ -74,10 +79,7 @@ export function AppSidebar({ onLogout, ...props }: React.ComponentProps<typeof S
         </button>
       </SidebarContent>
       <SidebarFooter>
-        <div className="mb-2 flex items-center gap-2 px-2 text-[10px] font-semibold tracking-[0.16em] text-sidebar-foreground/55 group-data-[collapsible=icon]:hidden">
-          <span className="size-2 rounded-full bg-signal-amber" /> LOCAL
-        </div>
-        <NavUser user={data.user} onLogout={onLogout} />
+        <NavUser user={{ name: user.name, email: user.email, avatar: "" }} onLogout={onLogout} />
       </SidebarFooter>
     </Sidebar>
   )
