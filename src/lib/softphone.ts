@@ -213,6 +213,26 @@ export class EchoSoftphone {
     this.muted = muted
   }
 
+  async sendDTMF(tone: string): Promise<void> {
+    const session = this.session
+    if (!session || session.state !== SessionState.Established) throw new Error('There is no connected call to send DTMF on')
+    if (!/^[0-9*#]$/.test(tone)) throw new Error('Enter a valid DTMF key')
+    const handler = session.sessionDescriptionHandler as Web.SessionDescriptionHandler | undefined
+    // Prefer RFC 4733 telephone-event RTP. Some browser/WebRTC combinations do
+    // not expose RTCDTMFSender; fall back to the widely supported SIP INFO
+    // application/dtmf-relay format in that case.
+    if (handler?.sendDtmf?.(tone, { duration: 150, interToneGap: 70 })) return
+    try {
+      await session.info({ requestOptions: { body: {
+        contentType: 'application/dtmf-relay',
+        contentDisposition: 'render',
+        content: `Signal=${tone}\r\nDuration=150`,
+      } } })
+    } catch (error) {
+      throw new Error('Could not send DTMF using RTP or SIP INFO. Check the Asterisk endpoint DTMF mode.', { cause: error })
+    }
+  }
+
   get isMuted(): boolean {
     return this.muted
   }

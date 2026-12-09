@@ -53,6 +53,7 @@ class FakeInvitation {
   stateChange = new StateChange<string>()
   rejectOptions?: { statusCode?: number; reasonPhrase?: string }
   failAccept = false
+  infoOptions?: any
   readonly sessionDescriptionHandler = fakeDescriptionHandler()
   remoteIdentity = { uri: { user: 'caller', toString: () => 'sip:caller@example.test' } }
   localIdentity = { uri: { user: '1001', toString: () => 'sip:1001@example.test' } }
@@ -63,6 +64,7 @@ class FakeInvitation {
   }
   async reject(options: { statusCode?: number; reasonPhrase?: string }) { this.rejectOptions = options; this.state = sessionState.Terminated; this.stateChange.emit(this.state) }
   async bye() { this.state = sessionState.Terminated; this.stateChange.emit(this.state) }
+  async info(options: any) { this.infoOptions = options }
 }
 
 class FakeInviter {
@@ -75,6 +77,7 @@ class FakeInviter {
   cancelled = false
   ended = false
   requestDelegate?: { onReject?: (response: any) => void }
+  infoOptions?: any
   constructor(_userAgent: FakeUserAgent, target: any) { this.target = target; FakeInviter.latest = this }
   async invite(options?: { requestDelegate?: { onReject?: (response: any) => void } }) { this.requestDelegate = options?.requestDelegate; this.state = sessionState.Establishing; if (FakeInviter.nextInvitePromise) await FakeInviter.nextInvitePromise }
   reject(code: number, reasonPhrase: string) {
@@ -84,14 +87,18 @@ class FakeInviter {
   }
   async cancel() { this.cancelled = true; this.state = sessionState.Terminated; this.stateChange.emit(this.state) }
   async bye() { this.ended = true; this.state = sessionState.Terminated; this.stateChange.emit(this.state) }
+  async info(options: any) { this.infoOptions = options }
 }
 
 function fakeDescriptionHandler() {
   const microphone = { kind: 'audio', enabled: true }
+  const sentDTMF: Array<{ tones: string; options: unknown }> = []
   return {
     remoteMediaStream: undefined,
     peerConnection: { getSenders: () => [{ track: microphone }] },
     microphone,
+    sentDTMF,
+    sendDtmf: (tones: string, options: unknown) => { sentDTMF.push({ tones, options }); return true },
   }
 }
 
@@ -148,6 +155,43 @@ describe('EchoSoftphone call lifecycle', () => {
     await phone.hangup()
     expect(inviter.ended).toBe(true)
     expect(calls.at(-1)).toBeNull()
+  })
+
+  test('sends an in-call DTMF tone over the session description handler', async () => {
+    const { phone } = await connectedSoftphone()
+    await phone.call('8000', '1001')
+    const inviter = FakeInviter.latest!
+    inviter.state = sessionState.Established
+    inviter.stateChange.emit(sessionState.Established)
+
+    await phone.sendDTMF('4')
+    expect(inviter.sessionDescriptionHandler.sentDTMF).toEqual([{ tones: '4', options: { duration: 150, interToneGap: 70 } }])
+  })
+
+  test('falls back to SIP INFO when browser RTP DTMF is unavailable', async () => {
+    const { phone } = await connectedSoftphone()
+    await phone.call('8000', '1001')
+    const inviter = FakeInviter.latest!
+    inviter.state = sessionState.Established
+    inviter.stateChange.emit(sessionState.Established)
+    inviter.sessionDescriptionHandler.sendDtmf = () => false
+
+    await phone.sendDTMF('#')
+    expect(inviter.infoOptions).toEqual({ requestOptions: { body: {
+      contentType: 'application/dtmf-relay',
+      contentDisposition: 'render',
+      content: 'Signal=#\r\nDuration=150',
+    } } })
+  })
+
+  test('rejects DTMF before a call is established and rejects invalid keys', async () => {
+    const { phone } = await connectedSoftphone()
+    await expect(phone.sendDTMF('1')).rejects.toThrow('There is no connected call')
+    await phone.call('8000', '1001')
+    const inviter = FakeInviter.latest!
+    inviter.state = sessionState.Established
+    inviter.stateChange.emit(sessionState.Established)
+    await expect(phone.sendDTMF('A')).rejects.toThrow('Enter a valid DTMF key')
   })
 
   test('ignores a late closed-peer rejection after the call was intentionally ended', async () => {

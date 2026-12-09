@@ -200,6 +200,30 @@ function App() {
   const hangup = () => { void softphones.current.get(callExtensionID)?.hangup().catch((error) => setPhoneMessages(current => ({ ...current, [callExtensionID]: error instanceof Error ? error.message : 'Could not end call' }))) }
   const answer = () => { void softphones.current.get(callExtensionID)?.answer().catch((error) => setPhoneMessages(current => ({ ...current, [callExtensionID]: error instanceof Error ? error.message : 'Could not answer call' }))) }
   const toggleMute = () => { const next = !muted; void softphones.current.get(callExtensionID)?.setMuted(next).then(() => setMuted(next)).catch((error) => setPhoneMessages(current => ({ ...current, [callExtensionID]: error instanceof Error ? error.message : 'Could not change microphone' }))) }
+  const sendDTMF = (tone: string) => softphones.current.get(callExtensionID)?.sendDTMF(tone) ?? Promise.reject(new Error('No active phone line'))
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return
+      const target = event.target
+      if (target instanceof HTMLElement) {
+        const tag = target.tagName
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) return
+      }
+      if (event.key === 'Backspace') {
+        if (callState === 'in_call') return
+        event.preventDefault()
+        setNumber(current => current.slice(0, -1))
+        return
+      }
+      if (!/^[0-9*#]$/.test(event.key)) return
+      // During a call the banner owns these keys so the tone is sent once and shown.
+      if (call && callState === 'in_call') return
+      event.preventDefault()
+      appendDigit(event.key)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [appendDigit, call, callState])
   const signOut = () => {
     // Logout must not be held hostage by a slow SIP unregister/network timeout.
     for (const client of softphones.current.values()) {
@@ -267,7 +291,7 @@ function App() {
           </div>
         </header>
 
-        {call && <ActiveCallBanner call={call} state={callState} muted={muted} message={callExtensionID ? phoneMessages[callExtensionID] ?? '' : ''} onAnswer={answer} onHangup={hangup} onToggleMute={toggleMute} />}
+        {call && <ActiveCallBanner call={call} state={callState} muted={muted} message={callExtensionID ? phoneMessages[callExtensionID] ?? '' : ''} onAnswer={answer} onHangup={hangup} onToggleMute={toggleMute} onSendDTMF={sendDTMF} />}
 
         <Routes>
           <Route path="/" element={
@@ -691,8 +715,29 @@ function ExtensionsPage(){
   </section>
 }
 
-function ActiveCallBanner({ call, state, muted, message, onAnswer, onHangup, onToggleMute }: { call: CallInfo; state: PhoneState; muted: boolean; message: string; onAnswer: () => void; onHangup: () => void; onToggleMute: () => void }) {
+function ActiveCallBanner({ call, state, muted, message, onAnswer, onHangup, onToggleMute, onSendDTMF }: { call: CallInfo; state: PhoneState; muted: boolean; message: string; onAnswer: () => void; onHangup: () => void; onToggleMute: () => void; onSendDTMF: (tone: string) => Promise<void> }) {
   const [seconds, setSeconds] = useState(() => call.startedAt ? Math.floor((Date.now() - call.startedAt) / 1000) : 0)
+  const [dtmfError, setDtmfError] = useState('')
+  const [sentTones, setSentTones] = useState('')
+  useEffect(() => {
+    if (state !== 'in_call') return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return
+      const target = event.target
+      if (target instanceof HTMLElement) {
+        const tag = target.tagName
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) return
+      }
+      if (!/^[0-9*#]$/.test(event.key)) return
+      event.preventDefault()
+      setDtmfError('')
+      setSentTones(current => `${current}${event.key}`.slice(-16))
+      playKeypadTone(event.key)
+      void onSendDTMF(event.key).catch(error => setDtmfError(error instanceof Error ? error.message : 'Could not send DTMF'))
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onSendDTMF, state])
   useEffect(() => {
     if (!call.startedAt) return
     const timer = window.setInterval(() => setSeconds(Math.floor((Date.now() - call.startedAt!) / 1000)), 1000)
@@ -705,7 +750,7 @@ function ActiveCallBanner({ call, state, muted, message, onAnswer, onHangup, onT
       <span className={`size-2 rounded-full ${state === 'ringing' ? 'motion-safe:animate-pulse bg-signal-amber' : 'bg-connected'}`} />
       <span className="font-medium">{label}</span>
       <span className="font-mono text-sm text-slate-300">{call.from} → {call.to}</span>
-      {message && <span role="alert" className="basis-full text-xs text-red-100 sm:basis-auto">{message}</span>}
+      {(message || dtmfError) && <span role="alert" className="basis-full text-xs text-red-100 sm:basis-auto">{dtmfError || message}</span>}
       {call.startedAt !== null && (
         <span className="ml-auto flex items-center gap-1.5 font-mono text-sm">
           <Clock3 className="size-4" />{duration}
@@ -725,8 +770,52 @@ function ActiveCallBanner({ call, state, muted, message, onAnswer, onHangup, onT
           <PhoneOff className="size-4" />{state === 'ringing' ? 'Decline' : 'End call'}
         </Button>
       </div>
+      {state === 'in_call' && (
+        <div className="basis-full border-t border-white/10 pt-3" aria-label="In-call DTMF keypad">
+          <div className="mb-2 flex items-baseline justify-between gap-3">
+            <p className="text-xs text-slate-300">Send a tone. Type 0–9, *, or #.</p>
+            <p className="min-h-4 font-mono text-sm tracking-[0.2em] text-white" aria-live="polite">{sentTones || ' '}</p>
+          </div>
+          <div className="grid max-w-xs grid-cols-3 gap-2">
+            {keys.map(([digit, letters]) => (
+              <Button key={digit} type="button" variant="ghost" aria-label={`Send ${digit}`} onClick={() => { setDtmfError(''); setSentTones(current => `${current}${digit}`.slice(-16)); playKeypadTone(digit); void onSendDTMF(digit).catch(error => setDtmfError(error instanceof Error ? error.message : 'Could not send DTMF')) }} className="h-[52px] flex-col gap-0 rounded-xl bg-white/[0.06] text-white hover:bg-white/[0.14]">
+                <span className="font-mono text-lg leading-5">{digit}</span>
+                <span className="min-h-3 text-[8px] tracking-[0.16em] text-slate-400">{letters}</span>
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
     </section>
   )
+}
+
+/** Local audible feedback only; network DTMF is sent separately over SIP/RTP. */
+function playKeypadTone(digit: string): void {
+  const frequencies: Record<string, [number, number]> = {
+    '1': [697, 1209], '2': [697, 1336], '3': [697, 1477],
+    '4': [770, 1209], '5': [770, 1336], '6': [770, 1477],
+    '7': [852, 1209], '8': [852, 1336], '9': [852, 1477],
+    '*': [941, 1209], '0': [941, 1336], '#': [941, 1477],
+  }
+  if (!frequencies[digit]) return
+  const AudioContextClass = window.AudioContext
+  if (!AudioContextClass) return
+  try {
+    const context = new AudioContextClass()
+    void context.resume()
+    const gain = context.createGain()
+    gain.gain.value = 0.08
+    gain.connect(context.destination)
+    for (const frequency of frequencies[digit]) {
+      const oscillator = context.createOscillator()
+      oscillator.frequency.value = frequency
+      oscillator.connect(gain)
+      oscillator.start()
+      oscillator.stop(context.currentTime + 0.12)
+    }
+    window.setTimeout(() => { void context.close() }, 200)
+  } catch { /* local feedback must never prevent network DTMF from being sent */ }
 }
 
 function PhoneDock({ number, setNumber, appendDigit, phoneState, phoneMessage, extension, registeredExtensions, onSelectExtension, onCall, canPlaceCalls }: { number: string; setNumber: (value: string) => void; appendDigit: (digit: string) => void; phoneState: PhoneState; phoneMessage: string; extension: ExtensionItem; registeredExtensions: ExtensionItem[]; onSelectExtension: (id: string) => void; onCall: (extension: ExtensionItem, destination: string) => Promise<void>; canPlaceCalls: boolean }) {
@@ -779,7 +868,7 @@ function PhoneDock({ number, setNumber, appendDigit, phoneState, phoneMessage, e
         <Button type="button" disabled={!canPlaceCalls||!number.trim()||busy||phoneState==='in_call'} onClick={()=>{setDialError('');void onCall(extension,number).catch((error)=>setDialError(error instanceof Error?error.message:'Could not start call'))}} className="h-11 w-full gap-2 bg-signal-amber text-control-room hover:bg-signal-amber/90 disabled:bg-white/10 disabled:text-slate-400">
             <PhoneCall className="size-4" /> Call
         </Button>
-        <p className="text-center text-xs leading-5 text-slate-300">Extension registered. You can now place a call.</p>
+        <p className="text-center text-xs leading-5 text-slate-300">Type a number or use the keypad. During a call, tones are sent from the banner above.</p>
       </CardContent>
     </Card>
   )
