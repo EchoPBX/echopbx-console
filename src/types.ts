@@ -20,5 +20,33 @@ export type ContactItem = { id: string; name: string; number: string }
 export type CallRecordItem = { id: string; direction: 'incoming' | 'outgoing'; remoteNumber: string; extensionNumber?: string; startedAt: string; endedAt: string; disposition: 'answered' | 'missed' | 'cancelled' | 'failed' }
 export type UserItem = { id: string; email: string; name: string; role: string }
 export type SIPTrunkItem = { id: string; name: string; provider: 'generic' | 'twilio'; sipDomain: string; outboundProxy: string; authType: 'ip_acl' | 'credentials'; authUsername?: string; hasCredentials: boolean; enabled: boolean; provisioningState: 'pending' | 'active' | 'error' }
-export type DialplanRule = { id: string; context: string; extension: string; priority: number; app: string; appData: string }
+export type DialplanStepKind = 'answer' | 'dial' | 'playback' | 'wait' | 'hangup' | 'goto' | 'noop' | 'unknown'
+export type DialplanStep = {
+  kind: DialplanStepKind
+  endpointId?: string
+  timeout?: number
+  media?: string
+  seconds?: number
+  cause?: number
+  context?: string
+  extension?: string
+  priority?: string
+  targetStep?: number
+  text?: string
+  app?: string
+  appData?: string
+}
+export type DialplanRoute = {
+  id?: string
+  context: string
+  extension: string
+  name: string
+  managed: boolean
+  readOnly: boolean
+  readOnlyReason?: string
+  steps: DialplanStep[]
+  published?: boolean
+}
+export type DialplanContext = { name: string; phone: boolean; routes: DialplanRoute[] }
+export type DialplanGraph = { phoneContext: string; asterisk: 'connected' | 'unavailable' | 'not_configured' | string; contexts: DialplanContext[] }
 export type SessionProfile = { id: string; name: string; email: string }

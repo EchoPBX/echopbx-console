@@ -136,3 +136,19 @@
     @apply font-sans;
     }
 }
+
+.dialplan-flow .react-flow {
+  --xy-background-color: transparent;
+  background: transparent;
+}
+
+.dialplan-flow .react-flow__attribution {
+  background: transparent;
+  color: var(--muted-foreground);
+}
+
+.dialplan-flow .react-flow__controls-button {
+  background: var(--card);
+  border-bottom-color: var(--border);
+  fill: var(--foreground);
+}

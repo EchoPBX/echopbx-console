@@ -10,6 +10,7 @@ import { LoginPage } from '@/LoginPage'
 import { AddressBookPage } from '@/pages/address-book-page'
 import { CallDeskPage } from '@/pages/call-desk-page'
 import { DialplanPage } from '@/pages/dialplan-page'
+import { DialplanRoutePage } from '@/pages/dialplan-route-page'
 import { ExtensionDetailRoute } from '@/pages/extension-detail-page'
 import { ExtensionsPage } from '@/pages/extensions-page'
 import { HistoryPage } from '@/pages/history-page'
@@ -327,6 +328,8 @@ function App() {
           <Route path="/extensions" element={userPermissions.includes('extensions.manage') || isAdmin ? <ExtensionsPage /> : <Navigate to="/" replace />} />
           <Route path="/extensions/:extensionID" element={userPermissions.includes('extensions.manage') || isAdmin ? <ExtensionDetailRoute /> : <Navigate to="/" replace />} />
           <Route path="/dialplan" element={userPermissions.includes('dialplans.manage') || isAdmin ? <DialplanPage /> : <Navigate to="/" replace />} />
+          <Route path="/dialplan/:context" element={userPermissions.includes('dialplans.manage') || isAdmin ? <DialplanPage /> : <Navigate to="/" replace />} />
+          <Route path="/dialplan/:context/:extension" element={userPermissions.includes('dialplans.manage') || isAdmin ? <DialplanRoutePage /> : <Navigate to="/" replace />} />
           <Route path="/address-book" element={canPlaceCalls ? <AddressBookPage canCall={canCall} onCall={callNumber} /> : <Navigate to="/" replace />} />
           <Route path="/history" element={canSeeCalls ? <HistoryPage canCall={canCall} onCall={callNumber} /> : <Navigate to="/" replace />} />
           <Route path="/settings" element={<RouteScreen path="/settings" />} />
