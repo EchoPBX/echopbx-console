@@ -1,5 +1,6 @@
 import {
   AudioLinesIcon,
+  BookUserIcon,
   HeadphonesIcon,
   LayoutDashboardIcon,
   WorkflowIcon,
@@ -25,6 +26,7 @@ import {
 const data = {
   navMain: [
     { title: "Call desk", url: "/", icon: <LayoutDashboardIcon />, isActive: true },
+    { title: "Address book", url: "/address-book", icon: <BookUserIcon /> },
     { title: "Call history", url: "/history", icon: <AudioLinesIcon /> },
   ],
   configuration: [
@@ -60,7 +62,11 @@ export function AppSidebar({ onLogout, isAdmin = false, permissions = [], user, 
         </div>
       </SidebarHeader>
       <SidebarContent className="relative">
-        <NavMain items={data.navMain.filter(item => item.url !== '/history' || isAdmin || permissions.includes('calls.history.view'))} />
+        <NavMain items={data.navMain.filter(item => {
+          if (item.url === '/history') return isAdmin || permissions.includes('calls.history.view') || permissions.includes('calls.make_call') || permissions.includes('calls.register_extension')
+          if (item.url === '/address-book') return isAdmin || permissions.includes('calls.make_call')
+          return true
+        })} />
         <NavConfiguration items={data.configuration.filter(item => isAdmin || permissions.includes(configPermissionByURL[item.url]))} />
         <NavSecondary items={[
           ...(permissions.includes('system.roles.manage') || isAdmin ? [{ title: "Roles", url: "/settings/roles", icon: <UsersRoundIcon /> }] : []),
