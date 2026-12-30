@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type RefObject } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -8,9 +8,10 @@ import type { SipAccount } from '@/types'
  * Shows a new SIP password once. The account is held by the caller only while the
  * dialog is open; closing the dialog drops it. Never pass it to the query cache or storage.
  */
-export function SipPasswordDialog({ account, onClose }: { account: SipAccount | null; onClose: () => void }) {
+export function SipPasswordDialog({ account, onClose, returnFocus }: { account: SipAccount | null; onClose: () => void; returnFocus?: RefObject<HTMLButtonElement | null> }) {
   return <Dialog open={account !== null} onOpenChange={open => { if (!open) onClose() }}>
-    <DialogContent aria-describedby="sip-password-description">
+    {/* The button that opened it was disabled meanwhile, so focus is sent back by hand. */}
+    <DialogContent aria-describedby="sip-password-description" onCloseAutoFocus={event => { if (returnFocus?.current) { event.preventDefault(); returnFocus.current.focus() } }}>
       {account && <SipPasswordFields account={account} />}
     </DialogContent>
   </Dialog>

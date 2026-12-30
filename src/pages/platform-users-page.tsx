@@ -13,6 +13,8 @@ import { InviteDialog, type RoleOption } from '@/components/invite-dialog'
 import { usePlatformTenants } from '@/pages/platform-tenants-page'
 import { apiCall, apiJSON } from '@/lib/api'
 import { sessionKey, useSession } from '@/lib/session'
+import { ConfirmDialog } from '@/components/confirm-dialog'
+import { removalWarning } from '@/lib/revocation'
 
 export type AccountItem = {
   id: string
@@ -36,6 +38,8 @@ export function PlatformUsersPage() {
   const [inviting, setInviting] = useState(false)
   const [deleting, setDeleting] = useState<AccountItem | null>(null)
   const [busyID, setBusyID] = useState('')
+  // Giving up admin access can cut phones, so it asks first.
+  const [demoting, setDemoting] = useState<AccountItem | null>(null)
   const [error, setError] = useState('')
 
   const setAdmin = async (account: AccountItem, platformAdmin: boolean) => {
@@ -46,6 +50,7 @@ export function PlatformUsersPage() {
       // Giving up your own access changes what this console may show.
       if (account.id === profile.id) await queryClient.invalidateQueries({ queryKey: sessionKey })
       await queryClient.invalidateQueries({ queryKey: ['platformUsers'] })
+      setDemoting(null)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Could not change platform admin access.')
     } finally {
@@ -72,11 +77,11 @@ export function PlatformUsersPage() {
     {account.memberships.length === 0 && <span className="text-sm text-muted-foreground">No tenants</span>}
     {account.memberships.map(membership => <Badge key={membership.tenantId} variant="outline" className="font-normal">{membership.tenantName} · <span className="capitalize">{membership.role}</span></Badge>)}
   </span>
-  const adminSwitch = (account: AccountItem) => <Switch aria-label={`Platform admin for ${account.name}`} checked={account.platformAdmin} disabled={busyID === account.id} onCheckedChange={value => void setAdmin(account, value)} />
+  const adminSwitch = (account: AccountItem) => <Switch aria-label={`Platform admin for ${account.name}`} checked={account.platformAdmin} disabled={busyID === account.id} onCheckedChange={value => { setError(''); if (value) void setAdmin(account, true); else setDemoting(account) }} />
 
   return <section className="py-6">
     <PageHeader title="All users" description="Platform admins see and manage every tenant." action={<Button onClick={() => setInviting(true)} disabled={!tenants.data}>Invite account</Button>} />
-    {error && <p role="alert" className="mt-5 rounded-lg border border-fault/30 bg-fault/5 p-3 text-sm text-fault">{error}</p>}
+    {error && !demoting && <p role="alert" className="mt-5 rounded-lg border border-fault/30 bg-fault/5 p-3 text-sm text-fault">{error}</p>}
 
     <Card className="mt-6 shadow-none"><CardContent>
       {accounts.isPending && <div role="status" aria-label="Loading accounts" className="space-y-3"><Skeleton className="h-9 w-full" /><Skeleton className="h-9 w-full" /></div>}
@@ -104,7 +109,7 @@ export function PlatformUsersPage() {
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Delete the account for {deleting?.name}?</AlertDialogTitle>
-          <AlertDialogDescription>This deletes the sign-in and removes its access to every tenant. It cannot be undone.</AlertDialogDescription>
+          <AlertDialogDescription>This deletes the sign-in and removes its access to every tenant. {removalWarning} It cannot be undone.</AlertDialogDescription>
         </AlertDialogHeader>
         {error && <p role="alert" className="text-sm text-fault">{error}</p>}
         <AlertDialogFooter>
@@ -113,5 +118,6 @@ export function PlatformUsersPage() {
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
+    <ConfirmDialog open={demoting !== null} onOpenChange={open => { if (!open) setDemoting(null) }} busy={busyID !== ''} error={error} title={`Remove platform admin access from ${demoting?.name ?? ''}?`} description="They keep their role in each tenant. Where that role cannot register extensions and place calls, the SIP passwords on their extensions change and the phones on them disconnect, including other users’ phones on shared extensions." confirmLabel="Remove admin access" onConfirm={() => { if (demoting) void setAdmin(demoting, false) }} />
   </section>
 }

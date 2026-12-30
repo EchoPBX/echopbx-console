@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Badge } from '@/components/ui/badge'
@@ -30,6 +30,9 @@ export function ExtensionDetailPage({ extensionID }: { extensionID: string }) {
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
   const [name, setName] = useState('')
+  // Shown inside the Phone access card, next to the control that failed.
+  const [phoneError, setPhoneError] = useState('')
+  const sipButton = useRef<HTMLButtonElement>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
   // A switch turned off asks first. The request is sent only from the confirmation.
   const [pendingSwitch, setPendingSwitch] = useState<PhoneSwitch | null>(null)
@@ -89,25 +92,41 @@ export function ExtensionDetailPage({ extensionID }: { extensionID: string }) {
     return true
   }
   const setSwitch = async (field: PhoneSwitch, next: boolean) => {
-    setBusy(true); setActionError('')
+    setBusy(true); setPhoneError('')
     try {
       await patchExtension({ [field]: next }, 'Could not save this setting.')
       setPendingSwitch(null)
     } catch (reason) {
-      setActionError(reason instanceof Error ? reason.message : 'Could not save this setting.')
+      setPhoneError(reason instanceof Error ? reason.message : 'Could not save this setting.')
     } finally {
       setBusy(false)
     }
   }
   const createSipPassword = async () => {
     if (!extension) return
-    setBusy(true); setActionError('')
+    setBusy(true); setPhoneError('')
     try {
       const response = await gatewayFetch(`/v1/extensions/${extension.id}/sip-account`, { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json' } })
       if (!response.ok) throw new Error(await failureText(response, 'Could not create a SIP password. Try again.'))
       setSipAccount(await response.json() as SipAccount)
     } catch (reason) {
-      setActionError(reason instanceof Error ? reason.message : 'Could not create a SIP password. Try again.')
+      setPhoneError(reason instanceof Error ? reason.message : 'Could not create a SIP password. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // Applies the saved switches to Asterisk again after a failed update.
+  const retryProvisioning = async () => {
+    if (!extension) return
+    setBusy(true); setPhoneError('')
+    try {
+      const response = await gatewayFetch(`/v1/extensions/${extension.id}/provision`, { method: 'POST', credentials: 'same-origin' })
+      if (!response.ok) throw new Error(await failureText(response, 'Could not provision this extension.'))
+      await queryClient.invalidateQueries({ queryKey: ['extensions'] })
+      toast.success('Asterisk updated.')
+    } catch (reason) {
+      setPhoneError(reason instanceof Error ? reason.message : 'Could not provision this extension.')
     } finally {
       setBusy(false)
     }
@@ -138,7 +157,7 @@ export function ExtensionDetailPage({ extensionID }: { extensionID: string }) {
               </form>
               <DetailValue label="Provisioning" value={extension.provisioningState || 'active'} />
               <DetailValue label="Asterisk endpoint" value={tenant ? asteriskEndpoint(extension.number, tenant.number) : '—'} mono />
-              <DetailValue label="SIP authentication" value="Generated and stored encrypted; password is never shown" />
+              <DetailValue label="SIP authentication" value="Generated and stored encrypted. Only an external phone password is shown, once." />
             </CardContent>
           </Card>
           <Card className="shadow-none">
@@ -156,30 +175,34 @@ export function ExtensionDetailPage({ extensionID }: { extensionID: string }) {
         <Card className="mt-5 shadow-none">
           <CardHeader><CardTitle className="text-base">Phone access</CardTitle><CardDescription>Choose how phones may use this extension. Changes take effect in Asterisk right away.</CardDescription></CardHeader>
           <CardContent className="space-y-5 text-sm">
+            {phoneError && <div role="alert" className="flex flex-col items-start gap-3 rounded-lg border border-fault/30 bg-fault/5 p-3 text-fault sm:flex-row sm:items-center">
+              <p className="min-w-0 sm:flex-1">{phoneError}</p>
+              {extension.provisioningState === 'error' && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void retryProvisioning()}>Retry provisioning</Button>}
+            </div>}
             <div className="flex items-start gap-4 border-b border-border/70 pb-4">
               <div className="min-w-0 flex-1">
                 <label htmlFor="softphone-enabled" className="font-medium">Web phone</label>
-                <p className="mt-1 text-muted-foreground">Users assigned to this extension can use it in the EchoPBX web phone. Turning it off closes their open phone connections. Calls in progress are not hung up.</p>
+                <p id="softphone-enabled-hint" className="mt-1 text-muted-foreground">Users assigned to this extension can use it in the EchoPBX web phone. Turning it off closes their open phone connections. Calls in progress are not hung up.</p>
               </div>
-              <Switch id="softphone-enabled" aria-describedby="softphone-enabled-hint" checked={hasSoftphone(extension)} disabled={busy} onCheckedChange={(checked) => { setActionError(''); if (checked) void setSwitch('softphoneEnabled', true); else setPendingSwitch('softphoneEnabled') }} />
+              <Switch id="softphone-enabled" aria-describedby="softphone-enabled-hint" checked={hasSoftphone(extension)} disabled={busy} onCheckedChange={(checked) => { setPhoneError(''); if (checked) void setSwitch('softphoneEnabled', true); else setPendingSwitch('softphoneEnabled') }} />
             </div>
             <div className="flex items-start gap-4 border-b border-border/70 pb-4">
               <div className="min-w-0 flex-1">
                 <label htmlFor="external-sip-enabled" className="font-medium">External SIP phone</label>
-                <p className="mt-1 text-muted-foreground">Lets a desk phone or other SIP app register with a SIP password. The password is shown once, when you create it. Turning this off discards the password, so phones using it stop registering.</p>
+                <p id="external-sip-enabled-hint" className="mt-1 text-muted-foreground">Lets a desk phone or other SIP app register with a SIP password. The password is shown once, when you create it. Turning this off discards the password, so phones using it stop registering.</p>
               </div>
-              <Switch id="external-sip-enabled" aria-describedby="external-sip-enabled-hint" checked={extension.externalSipEnabled === true} disabled={busy} onCheckedChange={(checked) => { setActionError(''); if (checked) void setSwitch('externalSipEnabled', true); else setPendingSwitch('externalSipEnabled') }} />
+              <Switch id="external-sip-enabled" aria-describedby="external-sip-enabled-hint" checked={extension.externalSipEnabled === true} disabled={busy} onCheckedChange={(checked) => { setPhoneError(''); if (checked) void setSwitch('externalSipEnabled', true); else setPendingSwitch('externalSipEnabled') }} />
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              <Button variant="outline" disabled={busy || extension.externalSipEnabled !== true} onClick={() => { setActionError(''); void createSipPassword() }}>New SIP password</Button>
-              <p id="external-sip-enabled-hint" className="text-xs leading-5 text-muted-foreground">{extension.externalSipEnabled === true ? 'Creating a new password replaces the previous one at once, so phones using the old one stop working until they are updated.' : 'Turn on the external SIP phone above to create a password.'}</p>
+              <Button ref={sipButton} aria-describedby="sip-password-hint" variant="outline" disabled={busy || extension.externalSipEnabled !== true} onClick={() => { setPhoneError(''); void createSipPassword() }}>New SIP password</Button>
+              <p id="sip-password-hint" className="text-xs leading-5 text-muted-foreground">{extension.externalSipEnabled === true ? 'Creating a new password replaces the previous one at once, so phones using the old one stop working until they are updated.' : 'Turn on the external SIP phone above to create a password.'}</p>
             </div>
-            <p id="softphone-enabled-hint" className="border-t border-border pt-4 text-xs leading-5 text-muted-foreground">Unassigning a user from this extension, removing a user, or changing a role so it no longer allows registering extensions rotates the SIP passwords on this extension and disconnects its phones. Other users assigned to it must have their web phone fetch its settings again.</p>
+            <p className="border-t border-border pt-4 text-xs leading-5 text-muted-foreground">Unassigning a user from this extension, removing a user, or changing a role so it no longer allows registering extensions or placing calls rotates the SIP passwords on this extension and disconnects its phones. Other users assigned to it must have their web phone fetch its settings again.</p>
           </CardContent>
         </Card>
       </>}
-    {extension && <SipPasswordDialog account={sipAccount} onClose={() => setSipAccount(null)} />}
-    {extension && <ConfirmDialog open={pendingSwitch !== null} onOpenChange={open => { if (!open) setPendingSwitch(null) }} busy={busy} error={actionError} title={pendingSwitch === 'softphoneEnabled' ? `Turn off the web phone on ${extension.number}?` : `Turn off the external SIP phone on ${extension.number}?`} description={pendingSwitch === 'softphoneEnabled' ? 'Users assigned to this extension lose the web phone on it, and their open phone connections close.' : 'The SIP password for external phones is discarded, so those phones stop registering.'} confirmLabel={pendingSwitch === 'softphoneEnabled' ? 'Turn off web phone' : 'Turn off external SIP'} onConfirm={() => { if (pendingSwitch) void setSwitch(pendingSwitch, false) }} />}
+    {extension && <SipPasswordDialog account={sipAccount} onClose={() => setSipAccount(null)} returnFocus={sipButton} />}
+    {extension && <ConfirmDialog open={pendingSwitch !== null} onOpenChange={open => { if (!open) setPendingSwitch(null) }} busy={busy} error={phoneError} title={pendingSwitch === 'softphoneEnabled' ? `Turn off the web phone on ${extension.number}?` : `Turn off the external SIP phone on ${extension.number}?`} description={pendingSwitch === 'softphoneEnabled' ? 'Users assigned to this extension lose the web phone on it, and their open phone connections close.' : 'The SIP password for external phones is discarded, so those phones stop registering.'} confirmLabel={pendingSwitch === 'softphoneEnabled' ? 'Turn off web phone' : 'Turn off external SIP'} onConfirm={() => { if (pendingSwitch) void setSwitch(pendingSwitch, false) }} />}
     {extension && <ConfirmDialog open={confirmOpen} onOpenChange={open => { if (!open) setConfirmOpen(false) }} busy={busy} error={actionError} title={`Delete extension ${extension.number}?`} description="It is removed from EchoPBX and from Asterisk, including its dialplan route." confirmLabel="Delete extension" onConfirm={() => void removeExtension()} />}
   </section>
 }

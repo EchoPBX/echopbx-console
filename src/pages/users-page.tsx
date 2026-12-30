@@ -13,6 +13,7 @@ import { PendingInvitesTable } from '@/components/pending-invites-table'
 import { apiCall } from '@/lib/api'
 import { useAssignableRoles, useTenantInvites, useTenantMembers } from '@/lib/members'
 import { useSession } from '@/lib/session'
+import { removalWarning } from '@/lib/revocation'
 import type { UserItem } from '@/types'
 
 export function UsersPage({ currentUserID }: { currentUserID: string }) {
@@ -90,7 +91,7 @@ export function UsersPage({ currentUserID }: { currentUserID: string }) {
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Remove {removing?.name} from {tenant?.name ?? 'this tenant'}?</AlertDialogTitle>
-          <AlertDialogDescription>Their account is kept, so they can still sign in to other tenants. Their extension assignments and address book in this tenant are removed.</AlertDialogDescription>
+          <AlertDialogDescription>Their account is kept, so they can still sign in to other tenants. Their extension assignments and address book in this tenant are removed. {removalWarning}</AlertDialogDescription>
         </AlertDialogHeader>
         {error && <p role="alert" className="text-sm text-fault">{error}</p>}
         <AlertDialogFooter>

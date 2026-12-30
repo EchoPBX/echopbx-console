@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { apiCall } from '@/lib/api'
+import { removalWarning, roleChangeNeedsConfirmation } from '@/lib/revocation'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { DataList } from '@/components/data-list'
 import { PageHeader } from '@/components/page-header'
@@ -120,6 +121,7 @@ export function UserDetailPage({ userID, viewerIsOwner, currentUserID }: { userI
   const [busy, setBusy] = useState(false)
   const [removeOpen, setRemoveOpen] = useState(false)
   const [pendingUnassign, setPendingUnassign] = useState<ExtensionItem | null>(null)
+  const [pendingRole, setPendingRole] = useState('')
   const queryClient = useQueryClient()
 
   const load = async () => {
@@ -184,9 +186,16 @@ export function UserDetailPage({ userID, viewerIsOwner, currentUserID }: { userI
       const response = await gatewayFetch(`/v1/users/${userID}/role`, { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role }) })
       if (!response.ok) throw new Error((await response.text()) || 'Could not change this user’s role.')
       setUser({ ...user, role })
+      setPendingRole('')
       toast.success(`Role changed to ${role}.`)
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not change this user’s role.') }
     finally { setBusy(false) }
+  }
+
+  const chooseRole = (role: string) => {
+    setError('')
+    if (user && role !== user.role && roleChangeNeedsConfirmation(role, assigned.length)) setPendingRole(role)
+    else void updateRole(role)
   }
 
   const removeUser = async () => {
@@ -208,7 +217,7 @@ export function UserDetailPage({ userID, viewerIsOwner, currentUserID }: { userI
     {loading ? <p className="text-sm text-muted-foreground">Loading user details…</p> : error && !user ? <p role="alert" className="rounded-lg border border-fault/30 bg-fault/5 p-3 text-sm text-fault">{error}</p> : user && <>
       <PageHeader title={user.name} description={user.email} action={user.id !== currentUserID && <Button variant="outline" className="text-fault" disabled={busy} onClick={() => { setError(''); setRemoveOpen(true) }}>Remove from tenant</Button>} />
       {error && <p role="alert" className="mt-5 rounded-lg border border-fault/30 bg-fault/5 p-3 text-sm text-fault">{error}</p>}
-      <Card className="mt-6 max-w-xl shadow-none"><CardHeader><CardTitle className="text-base">Access role</CardTitle><CardDescription>Choose what this user can see and manage in EchoPBX.</CardDescription></CardHeader><CardContent><Select value={user.role} onValueChange={value=>void updateRole(value)} disabled={busy}><SelectTrigger aria-label="User role"><SelectValue /></SelectTrigger><SelectContent>{availableRoles.map(role=><SelectItem key={role.name} value={role.name}>{role.name}{role.description?` — ${role.description}`:''}</SelectItem>)}</SelectContent></Select><p className="mt-3 text-xs leading-5 text-muted-foreground">A role that can no longer register extensions changes the SIP passwords on this user’s extensions and disconnects their phones.</p></CardContent></Card>
+      <Card className="mt-6 max-w-xl shadow-none"><CardHeader><CardTitle className="text-base">Access role</CardTitle><CardDescription>Choose what this user can see and manage in EchoPBX.</CardDescription></CardHeader><CardContent><Select value={user.role} onValueChange={chooseRole} disabled={busy}><SelectTrigger aria-label="User role"><SelectValue /></SelectTrigger><SelectContent>{availableRoles.map(role=><SelectItem key={role.name} value={role.name}>{role.name}{role.description?` — ${role.description}`:''}</SelectItem>)}</SelectContent></Select><p className="mt-3 text-xs leading-5 text-muted-foreground">A role that can no longer register extensions or place calls changes the SIP passwords on this user’s extensions and disconnects their phones.</p></CardContent></Card>
       <Card className="mt-7 shadow-none"><CardHeader><CardTitle className="text-base">Assigned extensions</CardTitle><CardDescription>Choose which internal extensions this user can use in the web phone.</CardDescription></CardHeader><CardContent>
         <ul className="divide-y divide-border">{assigned.map(extension => <li key={extension.id} className="flex items-center gap-3 py-3"><span className="font-mono text-sm">{extension.number}</span><span className="text-sm text-muted-foreground">{extension.name}</span><Button size="sm" variant="outline" className="ml-auto" disabled={busy} onClick={() => { setError(''); setPendingUnassign(extension) }}>Remove</Button></li>)}</ul>
         {!assigned.length && <p className="py-4 text-sm text-muted-foreground">No internal extension is assigned to this user.</p>}
@@ -235,7 +244,7 @@ export function UserDetailPage({ userID, viewerIsOwner, currentUserID }: { userI
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Remove {user.name} from this tenant?</AlertDialogTitle>
-          <AlertDialogDescription>Their account is kept, so they can still sign in to other tenants. Their extension assignments and address book in this tenant are removed. The SIP passwords on their extensions change and their phones disconnect, including other users’ phones on shared extensions. External phones on those extensions need a new password.</AlertDialogDescription>
+          <AlertDialogDescription>Their account is kept, so they can still sign in to other tenants. Their extension assignments and address book in this tenant are removed. {removalWarning}</AlertDialogDescription>
         </AlertDialogHeader>
         {error && <p role="alert" className="text-sm text-fault">{error}</p>}
         <AlertDialogFooter>
@@ -244,6 +253,7 @@ export function UserDetailPage({ userID, viewerIsOwner, currentUserID }: { userI
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>}
+    {pendingRole && <ConfirmDialog open onOpenChange={open => { if (!open) setPendingRole('') }} busy={busy} error={error} title={`Change ${user?.name ?? 'this user'}’s role to ${pendingRole}?`} description="If this role cannot register extensions and place calls, the SIP passwords on their extensions change and the phones on them disconnect, including other users’ phones on shared extensions. External phones on them need a new password." confirmLabel="Change role" onConfirm={() => void updateRole(pendingRole)} />}
     {pendingUnassign && <ConfirmDialog open onOpenChange={open => { if (!open) setPendingUnassign(null) }} busy={busy} error={error} title={`Remove extension ${pendingUnassign.number} from ${user?.name ?? 'this user'}?`} description={`The SIP passwords on extension ${pendingUnassign.number} change and its phones disconnect, including other users’ phones assigned to it. External phones on it need a new password. Other users assigned to it must have their web phone fetch its settings again.`} confirmLabel="Remove extension" onConfirm={() => void confirmUnassign()} />}
   </section>
 }
