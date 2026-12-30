@@ -36,7 +36,7 @@ export function ExtensionsPage({ view }: { view: 'internal'|'trunks' }){
       const response=await gatewayFetch('/v1/extensions',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({number,name:extensionName})})
       if(!response.ok)throw new Error((await response.text()).trim()||'Could not create extension.')
       const created=await response.json() as ExtensionItem
-      setNumber('');setExtensionName('');setFormOpen(false);setNotice(created.provisioningState==='active'?'Internal extension created and provisioned.':'Internal extension created. Retry provisioning from the extension list when Asterisk Realtime is available.');await queryClient.invalidateQueries({queryKey:['extensions']})
+      setNumber('');setExtensionName('');setFormOpen(false);setNotice(created.provisioningState==='active'?'Internal extension created and provisioned.':created.provisioningState==='error'?'Internal extension created, but Asterisk could not be updated (database or reload). Retry provisioning from the extension list.':'Internal extension created. Retry provisioning from the extension list when Asterisk Realtime is available.');await queryClient.invalidateQueries({queryKey:['extensions']})
     }catch(e){setError(e instanceof Error?e.message:'Could not create extension.')}finally{setBusy(false)}
   }
   const deleteExtension=async(extension:ExtensionItem)=>{

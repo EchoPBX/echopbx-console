@@ -123,7 +123,7 @@ export function DialplanRoutePage() {
       setName(savedRoute.name)
       setSteps(savedRoute.steps ?? [])
       setSaved(JSON.stringify({ name: savedRoute.name, steps: savedRoute.steps ?? [] }))
-      setNotice(savedRoute.published ? 'Published to Asterisk.' : 'Saved in EchoPBX. Asterisk is not connected, so calls will not follow this route yet.')
+      setNotice(savedRoute.published ? 'Published to Asterisk.' : 'Route saved, but Asterisk has not confirmed it. Check the Asterisk connection and save again.')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not save the route.')
     } finally {
