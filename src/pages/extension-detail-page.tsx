@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
 import { gatewayFetch } from '@/services/gateway'
 import type { ExtensionItem } from '@/types'
 
@@ -17,6 +18,7 @@ export function ExtensionDetailPage({ extensionID }: { extensionID: string }) {
   const queryClient = useQueryClient()
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
+  const [name, setName] = useState('')
   const query = useQuery({
     queryKey: ['extensions'],
     queryFn: async () => {
@@ -26,17 +28,35 @@ export function ExtensionDetailPage({ extensionID }: { extensionID: string }) {
     },
   })
   const extension = query.data?.find(item => item.id === extensionID)
+  useEffect(() => {
+    if (extension) setName(extension.name)
+  }, [extension])
   const removeExtension = async () => {
     if (!extension) return
     if (!window.confirm(`Delete extension ${extension.number}? It is removed from EchoPBX and from Asterisk, including its dialplan route.`)) return
     setBusy(true); setActionError('')
     try {
       const response = await gatewayFetch(`/v1/extensions/${extension.id}`, { method: 'DELETE', credentials: 'same-origin' })
-      if (!response.ok) throw new Error((await response.text()).trim() || 'Could not delete this extension.')
+      if (!response.ok) throw new Error(await failureText(response, 'Could not delete this extension.'))
       await queryClient.invalidateQueries({ queryKey: ['extensions'] })
       navigate('/extensions')
     } catch (reason) {
       setActionError(reason instanceof Error ? reason.message : 'Could not delete this extension.')
+      setBusy(false)
+    }
+  }
+  const saveName = async () => {
+    if (!extension) return
+    const next = name.trim()
+    if (!next || next === extension.name) return
+    setBusy(true); setActionError('')
+    try {
+      const response = await gatewayFetch(`/v1/extensions/${extension.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: next }) })
+      if (!response.ok) throw new Error(await failureText(response, 'Could not save the display name.'))
+      await queryClient.invalidateQueries({ queryKey: ['extensions'] })
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : 'Could not save the display name.')
+    } finally {
       setBusy(false)
     }
   }
@@ -65,7 +85,13 @@ export function ExtensionDetailPage({ extensionID }: { extensionID: string }) {
             <CardHeader><CardTitle className="text-base">Extension</CardTitle><CardDescription>EchoPBX identity and provisioning state.</CardDescription></CardHeader>
             <CardContent className="space-y-4 text-sm">
               <DetailValue label="Number" value={extension.number} mono />
-              <DetailValue label="Display name" value={extension.name} />
+              <form className="grid gap-2 border-b border-border/70 pb-3 sm:grid-cols-[145px_minmax(0,1fr)] sm:items-center" onSubmit={(event) => { event.preventDefault(); void saveName() }}>
+                <label htmlFor="extension-name" className="text-muted-foreground">Display name</label>
+                <div className="flex gap-2">
+                  <Input id="extension-name" value={name} maxLength={100} onChange={(event) => setName(event.target.value)} />
+                  <Button type="submit" size="sm" disabled={busy || !name.trim() || name.trim() === extension.name}>Save</Button>
+                </div>
+              </form>
               <DetailValue label="Provisioning" value={extension.provisioningState || 'active'} />
               <DetailValue label="Asterisk endpoint" value={`echopbx_${extension.number}`} mono />
               <DetailValue label="SIP authentication" value="Generated and stored encrypted; password is never shown" />
@@ -84,6 +110,12 @@ export function ExtensionDetailPage({ extensionID }: { extensionID: string }) {
         </div>
       </>}
   </section>
+}
+
+async function failureText(response: Response, fallback: string) {
+  const body = (await response.text()).trim()
+  if (!body || body.startsWith('<!')) return fallback
+  return body
 }
 
 export function DetailValue({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
