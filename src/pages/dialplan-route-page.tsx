@@ -123,7 +123,7 @@ export function DialplanRoutePage() {
       setName(savedRoute.name)
       setSteps(savedRoute.steps ?? [])
       setSaved(JSON.stringify({ name: savedRoute.name, steps: savedRoute.steps ?? [] }))
-      setNotice(savedRoute.published ? 'Published to Asterisk.' : 'Route saved, but Asterisk has not confirmed it. Check the Asterisk connection and save again.')
+      setNotice(savedRoute.published ? 'Published to Asterisk.' : 'Route saved, but Asterisk has not confirmed it, or a GXW4108 line could not be updated. Check the Asterisk connection and save again.')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not save the route.')
     } finally {
@@ -136,9 +136,11 @@ export function DialplanRoutePage() {
     setError('')
     try {
       const response = await gatewayFetch(`/v1/dialplan/${encodeURIComponent(contextName)}/${encodeURIComponent(extension)}`, { method: 'DELETE' })
-      if (!response.ok) throw new Error((await response.text()).trim() || 'Could not delete the route.')
+      // 502: the route is gone, but the GXW4108 lines could not be updated.
+      if (!response.ok && response.status !== 502) throw new Error((await response.text()).trim() || 'Could not delete the route.')
       setConfirmDelete(false)
-      toast.success(`Route ${extension} deleted.`)
+      if (response.ok) toast.success(`Route ${extension} deleted.`)
+      else toast.error((await response.text()).trim() || 'The route was removed but the lines could not be updated.', { duration: Infinity, closeButton: true })
       setUnsaved(false)
       navigate(`/dialplan/${encodeURIComponent(contextName)}`)
     } catch (reason) {

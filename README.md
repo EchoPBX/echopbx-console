@@ -2,7 +2,8 @@
 
 React + TypeScript console using shadcn/ui components, Tailwind CSS, React
 Router, and Bun. It includes local login, user and extension assignment
-screens, internal extension provisioning, pending SIP trunk configuration, dialplan
+screens, internal extension provisioning, GXW4108 lines and outside calls, pending SIP
+trunk configuration, dialplan
 view, live gateway status, and a SIP.js browser phone with outbound and
 incoming call controls.
 

@@ -32,6 +32,7 @@ export function ExtensionDetailPage({ extensionID }: { extensionID: string }) {
   const [name, setName] = useState('')
   // Shown inside the Phone access card, next to the control that failed.
   const [phoneError, setPhoneError] = useState('')
+  const [outsideError, setOutsideError] = useState<{ message: string; value: boolean } | null>(null)
   const sipButton = useRef<HTMLButtonElement>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
   // A switch turned off asks first. The request is sent only from the confirmation.
@@ -62,6 +63,8 @@ export function ExtensionDetailPage({ extensionID }: { extensionID: string }) {
       navigate('/extensions')
     } catch (reason) {
       setActionError(reason instanceof Error ? reason.message : 'Could not delete this extension.')
+      // A refused delete may already have switched outside calls off.
+      await queryClient.invalidateQueries({ queryKey: ['extensions'] })
       setBusy(false)
     }
   }
@@ -80,7 +83,7 @@ export function ExtensionDetailPage({ extensionID }: { extensionID: string }) {
       setBusy(false)
     }
   }
-  const patchExtension = async (body: Partial<Record<PhoneSwitch | 'name', boolean | string>>, failure: string) => {
+  const patchExtension = async (body: Partial<Record<PhoneSwitch | 'outsideCallsEnabled' | 'name', boolean | string>>, failure: string) => {
     if (!extension) return false
     const response = await gatewayFetch(`/v1/extensions/${extension.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(body) })
     if (!response.ok) {
@@ -98,6 +101,16 @@ export function ExtensionDetailPage({ extensionID }: { extensionID: string }) {
       setPendingSwitch(null)
     } catch (reason) {
       setPhoneError(reason instanceof Error ? reason.message : 'Could not save this setting.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const setOutsideCalls = async (next: boolean) => {
+    setBusy(true); setOutsideError(null)
+    try {
+      await patchExtension({ outsideCallsEnabled: next }, 'Could not save this setting.')
+    } catch (reason) {
+      setOutsideError({ message: reason instanceof Error ? reason.message : 'Could not save this setting.', value: next })
     } finally {
       setBusy(false)
     }
@@ -198,6 +211,22 @@ export function ExtensionDetailPage({ extensionID }: { extensionID: string }) {
               <p id="sip-password-hint" className="text-xs leading-5 text-muted-foreground">{extension.externalSipEnabled === true ? 'Creating a new password replaces the previous one at once, so phones using the old one stop working until they are updated.' : 'Turn on the external SIP phone above to create a password.'}</p>
             </div>
             <p className="border-t border-border pt-4 text-xs leading-5 text-muted-foreground">Unassigning a user from this extension, removing a user, or changing a role so it no longer allows registering extensions or placing calls rotates the SIP passwords on this extension and disconnects its phones. Other users assigned to it must have their web phone fetch its settings again.</p>
+          </CardContent>
+        </Card>
+
+        <Card className="mt-5 shadow-none">
+          <CardContent className="space-y-4 text-sm">
+            {outsideError && <div role="alert" className="flex flex-col items-start gap-3 rounded-lg border border-fault/30 bg-fault/5 p-3 text-fault sm:flex-row sm:items-center">
+              <p className="min-w-0 sm:flex-1">{outsideError.message}</p>
+              <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void setOutsideCalls(outsideError.value)}>Try again</Button>
+            </div>}
+            <div className="flex items-start gap-4">
+              <div className="min-w-0 flex-1">
+                <label htmlFor="outside-calls" className="text-base font-medium">Outside calls</label>
+                <p id="outside-calls-hint" className="mt-1 text-muted-foreground">Dial 0 before the number. Calls use this tenant's lines.</p>
+              </div>
+              <Switch id="outside-calls" aria-describedby="outside-calls-hint" checked={extension.outsideCallsEnabled === true} disabled={busy} onCheckedChange={(checked) => void setOutsideCalls(checked)} />
+            </div>
           </CardContent>
         </Card>
       </>}
