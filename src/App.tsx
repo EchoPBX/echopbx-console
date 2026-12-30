@@ -29,6 +29,7 @@ import { RolesPage } from '@/pages/roles-page'
 import { RouteScreen } from '@/pages/route-screen'
 import { SelectTenantPage } from '@/pages/select-tenant-page'
 import { SystemStatePage } from '@/pages/system-state-page'
+import { TenantLinksPage } from '@/pages/tenant-links-page'
 import { UserDetailRoute } from '@/pages/user-detail-page'
 import { UsersPage } from '@/pages/users-page'
 import { gatewayFetch } from '@/services/gateway'
@@ -408,6 +409,7 @@ function Console() {
           <Route path="/extensions" element={allow(can('extensions.manage'), <ExtensionsPage key="internal" view="internal" />)} />
           <Route path="/extensions/:extensionID" element={allow(can('extensions.manage'), <ExtensionDetailRoute />)} />
           <Route path="/sip-trunks" element={allow(can('trunks.manage'), <ExtensionsPage key="trunks" view="trunks" />)} />
+          <Route path="/tenant-links" element={allow(can('extensions.manage'), <TenantLinksPage />)} />
           <Route path="/dialplan" element={allow(can('dialplans.manage'), <DialplanPage />)} />
           <Route path="/dialplan/:context" element={allow(can('dialplans.manage'), <DialplanPage />)} />
           <Route path="/dialplan/:context/:extension" element={allow(can('dialplans.manage'), <DialplanRoutePage />)} />
