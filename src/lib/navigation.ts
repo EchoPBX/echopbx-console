@@ -19,6 +19,7 @@ function pageCrumbs(pathname: string): Crumb[] {
     case 'history': return [{ label: 'Call history' }]
     case 'extensions': return nested('Extensions', '/extensions', second && 'Extension')
     case 'sip-trunks': return [{ label: 'SIP trunks' }]
+    case 'tenant-links': return [{ label: 'Tenant links' }]
     case 'users': return nested('Members', '/users', second && 'Member')
     case 'dialplan':
       if (!second) return [{ label: 'Dialplan' }]
@@ -61,6 +62,7 @@ export function navSections(pathname: string, can: (permission: string) => boole
     { label: 'Phone system', items: [
       ...when(can('extensions.manage'), 'Extensions', '/extensions'),
       ...when(can('trunks.manage'), 'SIP trunks', '/sip-trunks'),
+      ...when(can('extensions.manage'), 'Tenant links', '/tenant-links'),
       ...when(can('dialplans.manage'), 'Dialplan', '/dialplan'),
     ] },
     { label: 'Organization', items: [
