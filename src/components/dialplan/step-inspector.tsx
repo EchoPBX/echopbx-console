@@ -10,6 +10,7 @@ export function StepInspector({
   total,
   context,
   extensions,
+  tenantNumber,
   readOnly,
   onChange,
   onMove,
@@ -20,6 +21,7 @@ export function StepInspector({
   total: number
   context: string
   extensions: ExtensionItem[]
+  tenantNumber: number
   readOnly: boolean
   onChange: (step: DialplanStep) => void
   onMove: (direction: -1 | 1) => void
@@ -40,7 +42,7 @@ export function StepInspector({
         className="mt-1.5 h-9 w-full rounded-3xl border border-transparent bg-input/50 px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 disabled:opacity-50"
         value={step.kind}
         disabled={readOnly || step.kind === 'unknown'}
-        onChange={(event) => onChange(newStep(event.target.value as DialplanStep['kind'], step.context || context, extensions))}
+        onChange={(event) => onChange(newStep(event.target.value as DialplanStep['kind'], step.context || context, extensions, tenantNumber))}
       >
         {step.kind === 'unknown' && <option value="unknown">{stepLabel('unknown')}</option>}
         {editableStepKinds.map((kind) => <option key={kind} value={kind}>{stepLabel(kind)}</option>)}
@@ -52,8 +54,8 @@ export function StepInspector({
               <Label htmlFor="step-endpoint">Extension</Label>
               <select id="step-endpoint" className="mt-1.5 h-9 w-full rounded-3xl border border-transparent bg-input/50 px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 disabled:opacity-50" value={step.endpointId ?? ''} disabled={readOnly} onChange={(event) => onChange({ ...step, endpointId: event.target.value })}>
                 <option value="">Choose an extension</option>
-                {extensions.map((item) => <option key={item.id} value={endpointID(item.number)}>{item.number} · {item.name}</option>)}
-                {step.endpointId && !extensions.some((item) => endpointID(item.number) === step.endpointId) && <option value={step.endpointId}>{step.endpointId} · missing</option>}
+                {extensions.map((item) => <option key={item.id} value={endpointID(item.number, tenantNumber)}>{item.number} · {item.name}</option>)}
+                {step.endpointId && !extensions.some((item) => endpointID(item.number, tenantNumber) === step.endpointId) && <option value={step.endpointId}>{step.endpointId} · missing</option>}
               </select>
             </div>
             <div>

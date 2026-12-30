@@ -5,6 +5,8 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { ConfirmDialog } from '@/components/confirm-dialog'
+import { toast } from 'sonner'
 import { asteriskEndpoint } from '@/lib/endpoints'
 import { useSession } from '@/lib/session'
 import { gatewayFetch } from '@/services/gateway'
@@ -22,6 +24,7 @@ export function ExtensionDetailPage({ extensionID }: { extensionID: string }) {
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
   const [name, setName] = useState('')
+  const [confirmOpen, setConfirmOpen] = useState(false)
   const query = useQuery({
     queryKey: ['extensions'],
     queryFn: async () => {
@@ -36,11 +39,12 @@ export function ExtensionDetailPage({ extensionID }: { extensionID: string }) {
   }, [extension])
   const removeExtension = async () => {
     if (!extension) return
-    if (!window.confirm(`Delete extension ${extension.number}? It is removed from EchoPBX and from Asterisk, including its dialplan route.`)) return
     setBusy(true); setActionError('')
     try {
       const response = await gatewayFetch(`/v1/extensions/${extension.id}`, { method: 'DELETE', credentials: 'same-origin' })
       if (!response.ok) throw new Error(await failureText(response, 'Could not delete this extension.'))
+      setConfirmOpen(false)
+      toast.success(`Extension ${extension.number} deleted.`)
       await queryClient.invalidateQueries({ queryKey: ['extensions'] })
       navigate('/extensions')
     } catch (reason) {
@@ -76,7 +80,7 @@ export function ExtensionDetailPage({ extensionID }: { extensionID: string }) {
           </div>
           <div className="flex items-center gap-3">
             <Badge variant="outline" className={extension.provisioningState === 'active' ? 'border-connected/30 text-connected' : extension.provisioningState === 'error' ? 'border-fault/30 text-fault' : 'text-muted-foreground'}>{extension.provisioningState || 'active'}</Badge>
-            <Button variant="outline" className="text-fault" disabled={busy} onClick={() => void removeExtension()}>Delete extension</Button>
+            <Button variant="outline" className="text-fault" disabled={busy} onClick={() => { setActionError(''); setConfirmOpen(true) }}>Delete extension</Button>
           </div>
         </div>
         {actionError && <p role="alert" className="mt-5 rounded-lg border border-fault/30 bg-fault/5 p-3 text-sm text-fault">{actionError}</p>}
@@ -110,6 +114,7 @@ export function ExtensionDetailPage({ extensionID }: { extensionID: string }) {
           </Card>
         </div>
       </>}
+    {extension && <ConfirmDialog open={confirmOpen} onOpenChange={open => { if (!open) setConfirmOpen(false) }} busy={busy} error={actionError} title={`Delete extension ${extension.number}?`} description="It is removed from EchoPBX and from Asterisk, including its dialplan route." confirmLabel="Delete extension" onConfirm={() => void removeExtension()} />}
   </section>
 }
 

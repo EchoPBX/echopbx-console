@@ -5,6 +5,9 @@ import { DialplanCanvas } from '@/components/dialplan/canvas'
 import { contextFlow, newStep, type FlowNode } from '@/components/dialplan/model'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { useSession } from '@/lib/session'
+import { ConfirmDialog } from '@/components/confirm-dialog'
+import { toast } from 'sonner'
 import { gatewayFetch } from '@/services/gateway'
 import type { DialplanGraph } from '@/types'
 
@@ -17,6 +20,8 @@ export function DialplanPage() {
   const [contextName, setContextName] = useState('')
   const [extension, setExtension] = useState('')
   const [busy, setBusy] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const { tenant } = useSession()
 
   const load = async () => {
     setLoading(true)
@@ -69,7 +74,7 @@ export function DialplanPage() {
       const response = await gatewayFetch(`/v1/dialplan/${encodeURIComponent(selected.name)}/${encodeURIComponent(number)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: number, steps: [newStep('noop', selected.name, [])] }),
+        body: JSON.stringify({ name: number, steps: [newStep('noop', selected.name, [], tenant?.number ?? 1)] }),
       })
       if (!response.ok) throw new Error((await response.text()).trim() || 'Could not create the route.')
       setExtension('')
@@ -83,12 +88,13 @@ export function DialplanPage() {
 
   const removeContext = async () => {
     if (!selected || selected.phone || selectedRoutes.length) return
-    if (!window.confirm(`Delete context ${selected.name}?`)) return
     setBusy(true)
     setError('')
     try {
       const response = await gatewayFetch(`/v1/dialplan/contexts/${encodeURIComponent(selected.name)}`, { method: 'DELETE' })
       if (!response.ok) throw new Error((await response.text()).trim() || 'Could not delete the context.')
+      setConfirmDelete(false)
+      toast.success(`Context ${selected.name} deleted.`)
       navigate('/dialplan')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not delete the context.')
@@ -138,7 +144,7 @@ export function DialplanPage() {
                     <Input aria-label="New extension" className="w-36 font-mono" placeholder="100 or _9X." value={extension} onChange={(event) => setExtension(event.target.value)} />
                     <Button type="submit" size="sm" disabled={busy || !extension.trim()}>Add route</Button>
                   </form>
-                  {!selected.phone && selectedRoutes.length === 0 && <Button type="button" size="sm" variant="ghost" className="text-fault" disabled={busy} onClick={() => void removeContext()}>Delete context</Button>}
+                  {!selected.phone && selectedRoutes.length === 0 && <Button type="button" size="sm" variant="ghost" className="text-fault" disabled={busy} onClick={() => { setError(''); setConfirmDelete(true) }}>Delete context</Button>}
                 </div>
               </div>
               <div className="h-full min-h-[28rem] flex-1">
@@ -150,6 +156,7 @@ export function DialplanPage() {
           )}
         </div>
       </div>
+      <ConfirmDialog open={confirmDelete} onOpenChange={open => { if (!open) setConfirmDelete(false) }} busy={busy} error={error} title={`Delete context ${selected?.name ?? ''}?`} description="The context is removed from the dialplan. This cannot be undone." confirmLabel="Delete context" onConfirm={() => void removeContext()} />
     </section>
   )
 }

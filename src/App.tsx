@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router'
-import { AudioLines, LogOut, Phone } from 'lucide-react'
+import { AudioLines, Phone } from 'lucide-react'
 import { AppBreadcrumb } from '@/components/app-breadcrumb'
 import { AppSidebar } from '@/components/app-sidebar'
 import { ActiveCallBanner } from '@/components/phone/active-call-banner'
@@ -35,6 +35,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { Toaster } from '@/components/ui/sonner'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { EchoSoftphone, type CallInfo, type PhoneState, type SoftphoneCredentials } from '@/lib/softphone'
 import type { CallRecordItem, ExtensionItem, LoadState } from '@/types'
@@ -60,7 +61,6 @@ function Console() {
   const session = useSession()
   const { me, tenant, can, platformAdmin, profile } = session
   const [loadState, setLoadState] = useState<LoadState>('loading')
-  const [updatedAt, setUpdatedAt] = useState<Date | null>(null)
   const [number, setNumber] = useState('')
   const [phoneOpen, setPhoneOpen] = useState(false)
   const [voiceOpen, setVoiceOpen] = useState(false)
@@ -103,10 +103,7 @@ function Console() {
         const response = await gatewayFetch('/v1/status')
         if (!response.ok) throw new Error(`Backend returned ${response.status}`)
         await response.json()
-        if (active) {
-          setLoadState('online')
-          setUpdatedAt(new Date())
-        }
+        if (active) setLoadState('online')
       } catch {
         if (active) {
           setLoadState('offline')
@@ -333,17 +330,17 @@ function Console() {
       <SidebarProvider defaultOpen={true}>
         <AppSidebar onLogout={signOut} callActive={call !== null} />
         <SidebarInset className="min-h-svh bg-background">
-      <main className="min-h-svh px-5 pb-8 sm:px-8 lg:px-10">
+      <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:shadow-md">Skip to content</a>
+      <div className="min-h-svh px-5 pb-8 sm:px-8 lg:px-10">
         <header className="flex h-[68px] items-center justify-between border-b border-border">
           <div className="flex min-w-0 items-center gap-3 text-sm text-muted-foreground">
             <SidebarTrigger className="md:hidden" aria-label="Open navigation" />
             <AppBreadcrumb tenantName={tenant?.name} />
           </div>
           <div className="flex items-center gap-3">
-            <div className="hidden items-center gap-2 text-xs text-muted-foreground sm:flex" aria-live="polite">
+            <div className="hidden items-center gap-2 text-xs text-muted-foreground sm:flex">
               <span className={`size-2 rounded-full ${loadState === 'online' ? 'bg-connected' : loadState === 'offline' ? 'bg-fault' : 'bg-signal-amber'}`} />
-              {loadState === 'online' ? 'System up' : loadState === 'offline' ? 'System unavailable' : 'Connecting'}
-              {updatedAt && <span className="font-mono text-[11px]">{updatedAt.toLocaleTimeString()}</span>}
+              <span role="status" aria-live="polite">{loadState === 'online' ? 'System up' : loadState === 'offline' ? 'System unavailable' : 'Connecting'}</span>
             </div>
             {canRegisterExtensions && <Button variant="ghost" size="sm" className="gap-2 text-muted-foreground" onClick={() => setVoiceOpen(true)}>
               <AudioLines className="size-4" /><span>Voice</span><span className={`size-2 rounded-full ${phoneReady ? 'bg-connected' : 'bg-muted-foreground/40'}`} />
@@ -370,14 +367,14 @@ function Console() {
               onUnregister={disconnectExtension}
               onOpenPhone={() => { setVoiceOpen(false); setPhoneOpen(true) }}
             />}
-            <Button type="button" variant="ghost" size="icon" aria-label="Sign out" title="Sign out" onClick={signOut}><LogOut className="size-4"/></Button>
           </div>
         </header>
 
+        <div id="main-content" tabIndex={-1} className="outline-none">
         {call && <ActiveCallBanner call={call} state={callState} muted={muted} message={dtmfError || (callExtensionID ? phoneMessages[callExtensionID] ?? '' : '')} onAnswer={answer} onHangup={hangup} onToggleMute={toggleMute} />}
 
         <Routes>
-          <Route path="/" element={<CallDeskPage loadState={loadState} canSeeCalls={canSeeCalls} canCall={canCall} onCall={callNumber} phoneConnected={phoneState === 'registered' || phoneState === 'in_call'} />} />
+          <Route path="/" element={<CallDeskPage loadState={loadState} canSeeCalls={canSeeCalls} canCall={canCall} onCall={callNumber} />} />
           <Route path="/users" element={allow(can('users.manage'), <UsersPage currentUserID={profile.id} />)} />
           <Route path="/users/:userID" element={allow(can('users.manage'), <UserDetailRoute viewerIsOwner={platformAdmin || me.role.trim().toLowerCase() === 'owner'} currentUserID={profile.id} />)} />
           <Route path="/extensions" element={allow(can('extensions.manage'), <ExtensionsPage key="internal" view="internal" />)} />
@@ -398,8 +395,10 @@ function Console() {
           <Route path="/platform/system-state" element={<SystemStatePage />} />
           <Route path="*" element={<RouteScreen />} />
         </Routes>
-      </main>
+        </div>
+      </div>
         </SidebarInset>
+      <Toaster position="bottom-right" />
       </SidebarProvider>
     </TooltipProvider>
   )

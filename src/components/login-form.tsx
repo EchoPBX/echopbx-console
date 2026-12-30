@@ -33,11 +33,9 @@ export function LoginForm({ onLoginSuccess }: { onLoginSuccess: () => Promise<vo
             <Input id="login-email" name="email" type="email" autoComplete="username" placeholder="you@example.com" required />
           </Field>
           <Field>
-            <div className="flex items-center justify-between gap-3">
-              <FieldLabel htmlFor="login-password">Password</FieldLabel>
-              <a className="text-xs font-medium text-connected hover:underline" href="#forgot-password">Forgot password?</a>
-            </div>
+            <FieldLabel htmlFor="login-password">Password</FieldLabel>
             <Input id="login-password" name="password" type="password" autoComplete="current-password" placeholder="Enter your password" required />
+            <FieldDescription>Forgot your password? Ask your administrator to reset it.</FieldDescription>
           </Field>
           <Field>
             <Button type="submit" disabled={submitting} className="w-full gap-2">

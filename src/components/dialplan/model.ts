@@ -1,5 +1,6 @@
 import { MarkerType, type Edge, type Node } from '@xyflow/react'
 import type { DialplanStep, DialplanStepKind, ExtensionItem } from '@/types'
+import { asteriskEndpoint } from '../../lib/endpoints'
 
 export type RouteNodeData = { extension: string; name: string; detail: string; note?: string; readOnly?: boolean }
 export type StepNodeData = { index: number; title: string; detail: string; unreachable?: boolean; fields?: { label: string; value: string }[] }
@@ -26,12 +27,13 @@ export function stepLabel(kind: DialplanStepKind) {
   return stepLabels[kind]
 }
 
-export function endpointID(number: string) {
-  return `echopbx_${number}`
+/** The dial target for an extension. Tenants other than 1 carry their number, so endpoints never clash. */
+export function endpointID(number: string, tenantNumber: number) {
+  return asteriskEndpoint(number, tenantNumber)
 }
 
-export function newStep(kind: DialplanStepKind, _context: string, extensions: ExtensionItem[]): DialplanStep {
-  if (kind === 'dial') return { kind, endpointId: extensions[0] ? endpointID(extensions[0].number) : '', timeout: 30 }
+export function newStep(kind: DialplanStepKind, _context: string, extensions: ExtensionItem[], tenantNumber: number): DialplanStep {
+  if (kind === 'dial') return { kind, endpointId: extensions[0] ? endpointID(extensions[0].number, tenantNumber) : '', timeout: 30 }
   if (kind === 'playback') return { kind, media: '' }
   if (kind === 'wait') return { kind, seconds: 1 }
   if (kind === 'goto') return { kind, context: '', extension: '', priority: '' }
@@ -44,9 +46,9 @@ export function stepTitle(step: DialplanStep) {
   return stepLabel(step.kind)
 }
 
-export function stepDetail(step: DialplanStep, extensions: ExtensionItem[]) {
+export function stepDetail(step: DialplanStep, extensions: ExtensionItem[], tenantNumber: number) {
   if (step.kind === 'dial') {
-    const match = extensions.find((item) => endpointID(item.number) === step.endpointId)
+    const match = extensions.find((item) => endpointID(item.number, tenantNumber) === step.endpointId)
     const timeout = step.timeout && step.timeout !== 30 ? ` · ${step.timeout}s` : ''
     return `${match ? `${match.name} · ${match.number}` : step.endpointId || 'Choose an extension'}${timeout}`
   }
@@ -126,7 +128,7 @@ export function contextFlow(contextName: string, routes: { extension: string; na
       label: steps.map((step) => `step ${step}`).join(', '),
       style: { stroke: '#147d67' },
       markerEnd: { type: MarkerType.ArrowClosed, color: '#147d67', width: 16, height: 16 },
-      labelStyle: { fontSize: 11, fill: '#758396' },
+      labelStyle: { fontSize: 11, fill: '#526175' },
       labelBgStyle: { fill: '#ffffff' },
       labelBgPadding: [4, 2] as [number, number],
       labelBgBorderRadius: 4,
@@ -135,7 +137,7 @@ export function contextFlow(contextName: string, routes: { extension: string; na
   return { nodes, edges }
 }
 
-export function routeFlow(steps: DialplanStep[], context: string, extension: string, selectedIndex: number, extensions: ExtensionItem[]): { nodes: FlowNode[]; edges: Edge[] } {
+export function routeFlow(steps: DialplanStep[], context: string, extension: string, selectedIndex: number, extensions: ExtensionItem[], tenantNumber: number): { nodes: FlowNode[]; edges: Edge[] } {
   const closed = unreachableSteps(steps)
   const nodes: FlowNode[] = [{
     id: 'start',
@@ -155,7 +157,7 @@ export function routeFlow(steps: DialplanStep[], context: string, extension: str
       data: {
         index,
         title: stepTitle(step),
-        detail: stepDetail(step, extensions),
+        detail: stepDetail(step, extensions, tenantNumber),
         unreachable: closed[index],
         fields: step.kind === 'goto' ? [
           { label: 'Context', value: step.context?.trim() || '—' },

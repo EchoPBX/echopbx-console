@@ -8,6 +8,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { apiCall } from '@/lib/api'
+import { ConfirmDialog } from '@/components/confirm-dialog'
+import { toast } from 'sonner'
 import { gatewayFetch } from '@/services/gateway'
 import type { ContactItem, ExtensionItem, UserItem } from '@/types'
 
@@ -23,6 +25,8 @@ export function AccountAddressBook({ userID }: { userID: string }) {
   const [number, setNumber] = useState('')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [pendingRemove, setPendingRemove] = useState<ContactItem | null>(null)
+  const [removing, setRemoving] = useState(false)
   const contactsQuery = useQuery({
     queryKey: ['userContacts', userID],
     queryFn: async () => {
@@ -54,19 +58,28 @@ export function AccountAddressBook({ userID }: { userID: string }) {
     }
   }
   const remove = async (contact: ContactItem) => {
-    if (!window.confirm(`Remove ${contact.name} from this address book?`)) return
+    setRemoving(true)
     setError('')
-    const response = await gatewayFetch(`/v1/users/${userID}/contacts/${contact.id}`, { method: 'DELETE', credentials: 'same-origin' })
-    if (!response.ok) { setError((await response.text()).trim() || 'Could not remove contact.'); return }
-    if (editing?.id === contact.id) reset()
-    await queryClient.invalidateQueries({ queryKey: ['userContacts', userID] })
+    try {
+      const response = await gatewayFetch(`/v1/users/${userID}/contacts/${contact.id}`, { method: 'DELETE', credentials: 'same-origin' })
+      if (!response.ok) throw new Error((await response.text()).trim() || 'Could not remove contact.')
+      setPendingRemove(null)
+      if (editing?.id === contact.id) reset()
+      toast.success(`${contact.name} removed from this address book.`)
+      await queryClient.invalidateQueries({ queryKey: ['userContacts', userID] })
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not remove contact.')
+    } finally {
+      setRemoving(false)
+    }
   }
   return <Card className="mt-7 shadow-none"><CardHeader><CardTitle className="text-base">Address book</CardTitle><CardDescription>Add, edit, or remove the names and numbers saved on this account.</CardDescription></CardHeader><CardContent className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
     <div>
       {contactsQuery.isPending && <p className="text-sm text-muted-foreground">Loading contacts…</p>}
       {contactsQuery.error && <p role="alert" className="text-sm text-fault">{contactsQuery.error.message}</p>}
       {!contactsQuery.isPending && contacts.length === 0 && <p className="text-sm text-muted-foreground">This account has no contacts yet.</p>}
-      {contacts.length > 0 && <div className="overflow-x-auto"><table className="w-full min-w-[480px] text-left text-sm"><thead><tr className="border-b text-xs text-muted-foreground"><th className="pb-3 font-medium">Name</th><th className="pb-3 font-medium">Number</th><th className="pb-3 text-right font-medium"><span className="sr-only">Actions</span></th></tr></thead><tbody className="divide-y divide-border">{contacts.map(contact => <tr key={contact.id}><td className="py-3 font-medium">{contact.name}</td><td className="py-3 font-mono text-xs">{contact.number}</td><td className="py-3 text-right"><Button type="button" size="sm" variant="ghost" onClick={() => { setEditing(contact); setName(contact.name); setNumber(contact.number); setError('') }}>Edit</Button><Button type="button" size="sm" variant="ghost" className="text-fault" onClick={() => void remove(contact)}>Remove</Button></td></tr>)}</tbody></table></div>}
+      {contacts.length > 0 && <div className="overflow-x-auto"><table className="w-full min-w-[480px] text-left text-sm"><thead><tr className="border-b text-xs text-muted-foreground"><th className="pb-3 font-medium">Name</th><th className="pb-3 font-medium">Number</th><th className="pb-3 text-right font-medium"><span className="sr-only">Actions</span></th></tr></thead><tbody className="divide-y divide-border">{contacts.map(contact => <tr key={contact.id}><td className="py-3 font-medium">{contact.name}</td><td className="py-3 font-mono text-xs">{contact.number}</td><td className="py-3 text-right"><Button type="button" size="sm" variant="ghost" onClick={() => { setEditing(contact); setName(contact.name); setNumber(contact.number); setError('') }}>Edit</Button><Button type="button" size="sm" variant="ghost" className="text-fault" onClick={() => { setError(''); setPendingRemove(contact) }}>Remove</Button></td></tr>)}</tbody></table></div>}
+      <ConfirmDialog open={pendingRemove !== null} onOpenChange={open => { if (!open) setPendingRemove(null) }} busy={removing} error={error} title={`Remove ${pendingRemove?.name ?? 'this contact'}?`} description="They are removed from this account’s address book. Their name stops showing in call history for this account." confirmLabel="Remove contact" onConfirm={() => { if (pendingRemove) void remove(pendingRemove) }} />
     </div>
     <form className="space-y-4 border-t border-border pt-4 xl:border-l xl:border-t-0 xl:pl-6 xl:pt-0" onSubmit={event => void save(event)}>
       <p className="text-sm font-medium">{editing ? 'Edit contact' : 'Add a contact'}</p>
@@ -142,6 +155,7 @@ export function UserDetailPage({ userID, viewerIsOwner, currentUserID }: { userI
       const response = await gatewayFetch(`/v1/users/${userID}/role`, { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role }) })
       if (!response.ok) throw new Error((await response.text()) || 'Could not change this user’s role.')
       setUser({ ...user, role })
+      toast.success(`Role changed to ${role}.`)
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not change this user’s role.') }
     finally { setBusy(false) }
   }
@@ -153,6 +167,7 @@ export function UserDetailPage({ userID, viewerIsOwner, currentUserID }: { userI
       await apiCall(`/v1/users/${user.id}`, { method: 'DELETE', failure: 'Could not remove this member.' })
       setRemoveOpen(false)
       await queryClient.invalidateQueries({ queryKey: ['tenantUsers'] })
+      toast.success(`${user.name} removed from this tenant.`)
       navigate('/users')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not remove this member.')

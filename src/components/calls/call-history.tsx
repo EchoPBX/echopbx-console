@@ -31,7 +31,7 @@ export function CallDirectionIcon({ direction }: { direction: CallRecordItem['di
 export function CallOutcomeIcon({ disposition }: { disposition: CallRecordItem['disposition'] }) {
   const outcome = {
     answered: { Icon: CircleCheck, className: 'text-connected' },
-    missed: { Icon: PhoneMissed, className: 'text-signal-amber' },
+    missed: { Icon: PhoneMissed, className: 'text-missed' },
     cancelled: { Icon: PhoneOff, className: 'text-muted-foreground' },
     failed: { Icon: CircleAlert, className: 'text-fault' },
   }[disposition]

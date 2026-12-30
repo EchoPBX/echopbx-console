@@ -6,6 +6,8 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { ConfirmDialog } from '@/components/confirm-dialog'
+import { toast } from 'sonner'
 import { gatewayFetch } from '@/services/gateway'
 import type { ExtensionItem, SIPTrunkItem } from '@/types'
 
@@ -16,6 +18,7 @@ export function ExtensionsPage({ view }: { view: 'internal'|'trunks' }){
   const [editingTrunkID,setEditingTrunkID]=useState('')
   const [trunkName,setTrunkName]=useState(''),[provider,setProvider]=useState<'generic'|'twilio'>('twilio'),[sipDomain,setSipDomain]=useState(''),[outboundProxy,setOutboundProxy]=useState('')
   const [authType,setAuthType]=useState<'ip_acl'|'credentials'>('ip_acl'),[authUsername,setAuthUsername]=useState(''),[password,setPassword]=useState('')
+  const [pendingExtension,setPendingExtension]=useState<ExtensionItem|null>(null),[pendingTrunk,setPendingTrunk]=useState<SIPTrunkItem|null>(null)
 
   const extensionsQuery=useQuery({queryKey:['extensions'],enabled:view==='internal',queryFn:async()=>{const response=await gatewayFetch('/v1/extensions',{credentials:'same-origin'});if(!response.ok)throw new Error('Could not load extensions.');return response.json() as Promise<ExtensionItem[]>}})
   const trunksQuery=useQuery({queryKey:['sipTrunks'],enabled:view==='trunks',queryFn:async()=>{const response=await gatewayFetch('/v1/sip-trunks',{credentials:'same-origin'});if(!response.ok)throw new Error('Could not load SIP trunks.');return response.json() as Promise<SIPTrunkItem[]>}})
@@ -32,9 +35,8 @@ export function ExtensionsPage({ view }: { view: 'internal'|'trunks' }){
     }catch(e){setError(e instanceof Error?e.message:'Could not create extension.')}finally{setBusy(false)}
   }
   const deleteExtension=async(extension:ExtensionItem)=>{
-    if(!window.confirm(`Delete extension ${extension.number}? It is removed from EchoPBX and from Asterisk, including its dialplan route.`))return
-    setBusy(true);setError('');setNotice('')
-    try{const response=await gatewayFetch(`/v1/extensions/${extension.id}`,{method:'DELETE',credentials:'same-origin'});if(!response.ok)throw new Error((await response.text()).trim()||'Could not delete this extension.');setNotice(`Extension ${extension.number} deleted.`);await queryClient.invalidateQueries({queryKey:['extensions']})}
+    setBusy(true);setError('')
+    try{const response=await gatewayFetch(`/v1/extensions/${extension.id}`,{method:'DELETE',credentials:'same-origin'});if(!response.ok)throw new Error((await response.text()).trim()||'Could not delete this extension.');setPendingExtension(null);toast.success(`Extension ${extension.number} deleted.`);await queryClient.invalidateQueries({queryKey:['extensions']})}
     catch(e){setError(e instanceof Error?e.message:'Could not delete this extension.')}finally{setBusy(false)}
   }
   const provisionExtension=async(id:string)=>{
@@ -54,9 +56,8 @@ export function ExtensionsPage({ view }: { view: 'internal'|'trunks' }){
     }catch(e){setError(e instanceof Error?e.message:'Could not save SIP trunk.')}finally{setBusy(false)}
   }
   const deleteTrunk=async(id:string)=>{
-    if(!window.confirm('Delete this SIP trunk configuration?'))return
-    setBusy(true);setError('');setNotice('')
-    try{const response=await gatewayFetch(`/v1/sip-trunks/${id}`,{method:'DELETE',credentials:'same-origin'});if(!response.ok)throw new Error('Could not delete SIP trunk.');if(editingTrunkID===id)resetTrunkForm();await queryClient.invalidateQueries({queryKey:['sipTrunks']})}catch(e){setError(e instanceof Error?e.message:'Could not delete SIP trunk.')}finally{setBusy(false)}
+    setBusy(true);setError('')
+    try{const response=await gatewayFetch(`/v1/sip-trunks/${id}`,{method:'DELETE',credentials:'same-origin'});if(!response.ok)throw new Error('Could not delete SIP trunk.');setPendingTrunk(null);if(editingTrunkID===id)resetTrunkForm();toast.success('SIP trunk deleted.');await queryClient.invalidateQueries({queryKey:['sipTrunks']})}catch(e){setError(e instanceof Error?e.message:'Could not delete SIP trunk.')}finally{setBusy(false)}
   }
 
   return <section className="py-8">
@@ -64,7 +65,7 @@ export function ExtensionsPage({ view }: { view: 'internal'|'trunks' }){
     {(error||extensionsQuery.error||trunksQuery.error)&&<p role="alert" className="mt-5 rounded-lg border border-fault/30 bg-fault/5 p-3 text-sm text-fault">{error||extensionsQuery.error?.message||trunksQuery.error?.message}</p>}{notice&&<p role="status" className="mt-5 rounded-lg border border-connected/30 bg-connected/5 p-3 text-sm text-connected">{notice}</p>}
     {view==='internal'?<div className="mt-7 grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
       <Card className="shadow-none"><CardHeader><CardTitle className="text-base">Internal extensions</CardTitle><CardDescription>Internal endpoints can be assigned to users after they are provisioned in Asterisk Realtime.</CardDescription></CardHeader><CardContent>
-        <div className="overflow-x-auto"><table className="w-full min-w-[640px] text-left text-sm"><thead><tr className="border-b text-xs text-muted-foreground"><th className="pb-3 font-medium">Number</th><th className="pb-3 font-medium">Name</th><th className="pb-3 font-medium">Provisioning</th><th className="pb-3 text-right font-medium">Actions</th></tr></thead><tbody className="divide-y divide-border">{extensions.map(extension=><tr key={extension.id}><td className="py-3 font-mono">{extension.number}</td><td className="py-3">{extension.name}</td><td className="py-3"><Badge variant="outline" className={extension.provisioningState==='active'?'border-connected/30 text-connected':extension.provisioningState==='error'?'border-fault/30 text-fault':'text-muted-foreground'}>{extension.provisioningState||'active'}</Badge></td><td className="py-2 text-right"><div className="inline-flex items-center gap-2">{extension.provisioningState!=='active'&&<Button size="sm" variant="outline" disabled={busy} onClick={()=>void provisionExtension(extension.id)}>Retry provisioning</Button>}<Link className="text-sm font-medium text-connected hover:underline" to={`/extensions/${extension.id}`}>Details</Link><Button size="sm" variant="ghost" className="text-fault" disabled={busy} onClick={()=>void deleteExtension(extension)}>Delete</Button></div></td></tr>)}</tbody></table></div>
+        <div className="overflow-x-auto"><table className="w-full min-w-[640px] text-left text-sm"><thead><tr className="border-b text-xs text-muted-foreground"><th className="pb-3 font-medium">Number</th><th className="pb-3 font-medium">Name</th><th className="pb-3 font-medium">Provisioning</th><th className="pb-3 text-right font-medium">Actions</th></tr></thead><tbody className="divide-y divide-border">{extensions.map(extension=><tr key={extension.id}><td className="py-3 font-mono">{extension.number}</td><td className="py-3">{extension.name}</td><td className="py-3"><Badge variant="outline" className={extension.provisioningState==='active'?'border-connected/30 text-connected':extension.provisioningState==='error'?'border-fault/30 text-fault':'text-muted-foreground'}>{extension.provisioningState||'active'}</Badge></td><td className="py-2 text-right"><div className="inline-flex items-center gap-2">{extension.provisioningState!=='active'&&<Button size="sm" variant="outline" disabled={busy} onClick={()=>void provisionExtension(extension.id)}>Retry provisioning</Button>}<Link className="text-sm font-medium text-connected hover:underline" to={`/extensions/${extension.id}`}>Details</Link><Button size="sm" variant="ghost" className="text-fault" disabled={busy} onClick={()=>{setError('');setPendingExtension(extension)}}>Delete</Button></div></td></tr>)}</tbody></table></div>
         {extensionsQuery.isPending&&<p className="py-6 text-sm text-muted-foreground">Loading extensions…</p>}
         {!extensions.length&&!extensionsQuery.isPending&&<p className="py-6 text-sm text-muted-foreground">No internal extensions yet.</p>}
       </CardContent></Card>
@@ -78,7 +79,7 @@ export function ExtensionsPage({ view }: { view: 'internal'|'trunks' }){
       </CardContent></Card>
       </div>:<div className="mt-7 grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">
       <Card className="shadow-none"><CardHeader><CardTitle className="text-base">Carrier SIP domains</CardTitle><CardDescription>Configure Twilio SIP Domains or another SIP provider. Credentials are encrypted and never returned to the browser.</CardDescription></CardHeader><CardContent>
-        <div className="overflow-x-auto"><table className="w-full min-w-[640px] text-left text-sm"><thead><tr className="border-b text-xs text-muted-foreground"><th className="pb-3 font-medium">Name</th><th className="pb-3 font-medium">SIP domain</th><th className="pb-3 font-medium">Auth</th><th className="pb-3 font-medium">State</th><th className="pb-3 text-right font-medium">Actions</th></tr></thead><tbody className="divide-y divide-border">{trunks.map(trunk=><tr key={trunk.id}><td className="py-3"><span className="font-medium">{trunk.name}</span><span className="ml-2 text-xs uppercase text-muted-foreground">{trunk.provider}</span></td><td className="py-3 font-mono text-xs">{trunk.sipDomain}</td><td className="py-3 text-muted-foreground">{trunk.authType==='ip_acl'?'IP allowlist':trunk.hasCredentials?'Credentials set':'Credentials missing'}</td><td className="py-3"><Badge variant="outline">{trunk.provisioningState}</Badge></td><td className="py-3 text-right"><Button size="sm" variant="ghost" disabled={busy} onClick={()=>editTrunk(trunk)}>Edit</Button><Button size="sm" variant="ghost" className="text-fault" disabled={busy} onClick={()=>void deleteTrunk(trunk.id)}>Delete</Button></td></tr>)}</tbody></table></div>
+        <div className="overflow-x-auto"><table className="w-full min-w-[640px] text-left text-sm"><thead><tr className="border-b text-xs text-muted-foreground"><th className="pb-3 font-medium">Name</th><th className="pb-3 font-medium">SIP domain</th><th className="pb-3 font-medium">Auth</th><th className="pb-3 font-medium">State</th><th className="pb-3 text-right font-medium">Actions</th></tr></thead><tbody className="divide-y divide-border">{trunks.map(trunk=><tr key={trunk.id}><td className="py-3"><span className="font-medium">{trunk.name}</span><span className="ml-2 text-xs uppercase text-muted-foreground">{trunk.provider}</span></td><td className="py-3 font-mono text-xs">{trunk.sipDomain}</td><td className="py-3 text-muted-foreground">{trunk.authType==='ip_acl'?'IP allowlist':trunk.hasCredentials?'Credentials set':'Credentials missing'}</td><td className="py-3"><Badge variant="outline">{trunk.provisioningState}</Badge></td><td className="py-3 text-right"><Button size="sm" variant="ghost" disabled={busy} onClick={()=>editTrunk(trunk)}>Edit</Button><Button size="sm" variant="ghost" className="text-fault" disabled={busy} onClick={()=>{setError('');setPendingTrunk(trunk)}}>Delete</Button></td></tr>)}</tbody></table></div>
         {trunksQuery.isPending&&<p className="py-6 text-sm text-muted-foreground">Loading SIP trunks…</p>}
         {!trunks.length&&!trunksQuery.isPending&&<p className="py-6 text-sm text-muted-foreground">No SIP trunk configured yet.</p>}
       </CardContent></Card>
@@ -95,5 +96,7 @@ export function ExtensionsPage({ view }: { view: 'internal'|'trunks' }){
         </form>
       </CardContent></Card>
       </div>}
+    <ConfirmDialog open={pendingExtension!==null} onOpenChange={open=>{if(!open)setPendingExtension(null)}} busy={busy} error={error} title={`Delete extension ${pendingExtension?.number??''}?`} description="It is removed from EchoPBX and from Asterisk, including its dialplan route." confirmLabel="Delete extension" onConfirm={()=>{if(pendingExtension)void deleteExtension(pendingExtension)}}/>
+    <ConfirmDialog open={pendingTrunk!==null} onOpenChange={open=>{if(!open)setPendingTrunk(null)}} busy={busy} error={error} title="Delete this SIP trunk?" description="Its configuration and stored SIP credential are removed. Calls routed through this trunk will stop working." confirmLabel="Delete trunk" onConfirm={()=>{if(pendingTrunk)void deleteTrunk(pendingTrunk.id)}}/>
   </section>
 }

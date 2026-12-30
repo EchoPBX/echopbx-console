@@ -5,12 +5,11 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import type { LoadState } from '@/types'
 
-export function CallDeskPage({ loadState, canSeeCalls, canCall, onCall, phoneConnected }: {
+export function CallDeskPage({ loadState, canSeeCalls, canCall, onCall }: {
   loadState: LoadState
   canSeeCalls: boolean
   canCall: boolean
   onCall: (number: string) => void
-  phoneConnected: boolean
 }) {
   return <>
     <section className="flex flex-col justify-between gap-5 py-8 sm:flex-row sm:items-end">
@@ -63,9 +62,5 @@ export function CallDeskPage({ loadState, canSeeCalls, canCall, onCall, phoneCon
       <div className="hidden xl:block"><p className="rounded-xl border border-dashed border-border p-5 text-sm text-muted-foreground">Open the phone from the top-right button. It stays available as you navigate.</p></div>
     </div>
 
-    <footer className="mt-10 flex flex-wrap justify-between gap-2 border-t border-border pt-4 text-xs text-muted-foreground">
-      <span>EchoPBX development console</span>
-      <span>{phoneConnected ? 'Browser phone connected' : 'Browser phone requires SIP-over-WSS and TURN configuration'}</span>
-    </footer>
   </>
 }

@@ -1,6 +1,5 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "./style.css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/ibm-plex-sans";
 @import "@fontsource/ibm-plex-mono/400.css";
@@ -14,6 +13,7 @@
     --color-control-room: #101c2c;
     --color-panel-slate: #172a40;
     --color-signal-amber: #e6a14a;
+    --color-missed: #a86310;
     --color-connected: #147d67;
     --color-fault: #b84f49;
     --color-sidebar-ring: var(--sidebar-ring);
@@ -68,7 +68,7 @@
     --secondary: #dce4e9;
     --secondary-foreground: #26384d;
     --muted: #e6ecef;
-    --muted-foreground: #758396;
+    --muted-foreground: #526175;
     --accent: #d9e8e4;
     --accent-foreground: #173a35;
     --destructive: #b84f49;

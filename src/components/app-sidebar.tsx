@@ -52,7 +52,7 @@ export function AppSidebar({ onLogout, callActive, ...props }: React.ComponentPr
         </button>
       </SidebarContent>
       <SidebarFooter>
-        <NavUser user={{ name: profile.name, email: profile.email, avatar: '' }} onLogout={onLogout} />
+        <NavUser user={{ name: profile.name, email: profile.email, avatar: '' }} onLogout={onLogout} callActive={callActive} />
       </SidebarFooter>
     </Sidebar>
   )

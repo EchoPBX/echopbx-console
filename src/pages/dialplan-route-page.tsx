@@ -6,6 +6,9 @@ import { editableStepKinds, newStep, routeFlow, stepLabel, type FlowNode } from 
 import { StepInspector } from '@/components/dialplan/step-inspector'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { useSession } from '@/lib/session'
+import { ConfirmDialog } from '@/components/confirm-dialog'
+import { toast } from 'sonner'
 import { gatewayFetch } from '@/services/gateway'
 import type { DialplanGraph, DialplanRoute, DialplanStep, ExtensionItem } from '@/types'
 
@@ -14,6 +17,10 @@ export function DialplanRoutePage() {
   const contextName = decodeURIComponent(params.context ?? '')
   const extension = decodeURIComponent(params.extension ?? '')
   const navigate = useNavigate()
+  const { tenant } = useSession()
+  const tenantNumber = tenant?.number ?? 1
+  const [leaveTo, setLeaveTo] = useState<string | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const [extensions, setExtensions] = useState<ExtensionItem[]>([])
   const [route, setRoute] = useState<DialplanRoute | null>(null)
   const [saved, setSaved] = useState('')
@@ -66,7 +73,7 @@ export function DialplanRoutePage() {
   }, [dirty])
 
   const readOnly = route?.readOnly ?? false
-  const flow = useMemo(() => routeFlow(steps, contextName, extension, selected, extensions), [steps, contextName, extension, selected, extensions])
+  const flow = useMemo(() => routeFlow(steps, contextName, extension, selected, extensions, tenantNumber), [steps, contextName, extension, selected, extensions, tenantNumber])
   const chooseStep: NodeMouseHandler<FlowNode> = (_, node) => {
     if (node.type === 'step') setSelected(Number(node.id.replace('step-', '')))
   }
@@ -110,12 +117,13 @@ export function DialplanRoutePage() {
   }
 
   const remove = async () => {
-    if (!window.confirm(`Delete route ${extension}? Calls to this number in ${contextName} will no longer follow these steps.`)) return
     setBusy(true)
     setError('')
     try {
       const response = await gatewayFetch(`/v1/dialplan/${encodeURIComponent(contextName)}/${encodeURIComponent(extension)}`, { method: 'DELETE' })
       if (!response.ok) throw new Error((await response.text()).trim() || 'Could not delete the route.')
+      setConfirmDelete(false)
+      toast.success(`Route ${extension} deleted.`)
       navigate(`/dialplan/${encodeURIComponent(contextName)}`)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not delete the route.')
@@ -124,8 +132,11 @@ export function DialplanRoutePage() {
     }
   }
 
-  const back = (event: { preventDefault: () => void }) => {
-    if (dirty && !window.confirm('Leave this route without saving?')) event.preventDefault()
+  // Unsaved edits stop a link out of the route; the link is followed only after the person agrees.
+  const back = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!dirty) return
+    event.preventDefault()
+    setLeaveTo(event.currentTarget.getAttribute('href') ?? `/dialplan/${encodeURIComponent(contextName)}`)
   }
 
   return (
@@ -138,7 +149,7 @@ export function DialplanRoutePage() {
         <div className="flex flex-wrap items-center gap-2">
           <Input aria-label="Route name" className="w-56" placeholder="Route name" value={name} disabled={readOnly || loading || !route} onChange={(event) => setName(event.target.value)} />
           <Button type="button" disabled={readOnly || !dirty || busy} onClick={() => void save()}>{busy ? 'Saving…' : dirty ? 'Save route' : 'Saved'}</Button>
-          <Button type="button" variant="ghost" className="text-fault" disabled={readOnly || busy || !route || route.readOnly} onClick={() => void remove()}>Delete</Button>
+          <Button type="button" variant="ghost" className="text-fault" disabled={readOnly || busy || !route || route.readOnly} onClick={() => { setError(''); setConfirmDelete(true) }}>Delete</Button>
         </div>
       </div>
       {error && <p role="alert" className="mt-4 rounded-lg border border-fault/30 bg-fault/5 p-3 text-sm text-fault">{error}</p>}
@@ -153,7 +164,7 @@ export function DialplanRoutePage() {
                 <select aria-label="Step to add" className="h-8 rounded-3xl border border-border bg-background px-2 text-sm" value={kindToAdd} disabled={readOnly} onChange={(event) => setKindToAdd(event.target.value as DialplanStep['kind'])}>
                   {editableStepKinds.map((kind) => <option key={kind} value={kind}>{stepLabel(kind)}</option>)}
                 </select>
-                <Button type="button" size="sm" variant="outline" disabled={readOnly || steps.length >= 40} onClick={() => { setSteps((current) => [...current, newStep(kindToAdd, contextName, extensions)]); setSelected(steps.length) }}>Add step</Button>
+                <Button type="button" size="sm" variant="outline" disabled={readOnly || steps.length >= 40} onClick={() => { setSteps((current) => [...current, newStep(kindToAdd, contextName, extensions, tenantNumber)]); setSelected(steps.length) }}>Add step</Button>
               </div>
             </div>
             <div className="min-h-0 flex-1">
@@ -168,6 +179,7 @@ export function DialplanRoutePage() {
                 total={steps.length}
                 context={contextName}
                 extensions={extensions}
+                tenantNumber={tenantNumber}
                 readOnly={readOnly}
                 onChange={updateStep}
                 onMove={moveStep}
@@ -180,6 +192,8 @@ export function DialplanRoutePage() {
           </aside>
         </div>
       )}
+      <ConfirmDialog open={confirmDelete} onOpenChange={open => { if (!open) setConfirmDelete(false) }} busy={busy} error={error} title={`Delete route ${extension}?`} description={`Calls to this number in ${contextName} will no longer follow these steps.`} confirmLabel="Delete route" onConfirm={() => void remove()} />
+      <ConfirmDialog open={leaveTo !== null} onOpenChange={open => { if (!open) setLeaveTo(null) }} title="Leave without saving?" description="Your changes to this route have not been saved and will be lost." confirmLabel="Leave without saving" onConfirm={() => { const target = leaveTo; setLeaveTo(null); if (target) navigate(target) }} />
     </section>
   )
 }
