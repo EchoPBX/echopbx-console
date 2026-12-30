@@ -10,6 +10,7 @@ import { PhonePanel } from '@/components/phone/phone-panel'
 import { Badge } from '@/components/ui/badge'
 import { forgetLine, lastLine, rememberLine } from '@/lib/last-line'
 import { startRinging } from '@/lib/ringer'
+import { storeCall, type CallAttempt } from '@/lib/call-log'
 import { LoginPage } from '@/LoginPage'
 import { AddressBookPage } from '@/pages/address-book-page'
 import { CallDeskPage } from '@/pages/call-desk-page'
@@ -29,9 +30,9 @@ import { SelectTenantPage } from '@/pages/select-tenant-page'
 import { SystemStatePage } from '@/pages/system-state-page'
 import { UserDetailRoute } from '@/pages/user-detail-page'
 import { UsersPage } from '@/pages/users-page'
-import { gatewayFetch, tenantHeader } from '@/services/gateway'
+import { gatewayFetch } from '@/services/gateway'
 import { dropTenantData, landingPath, sessionQuery, tenantSocketURL, useActiveTenantId, useSession } from '@/lib/session'
-import { changeTenant, getActiveTenant, onBeforeTenantChange } from '@/lib/tenant-store'
+import { changeTenant, forgetStoredTenant, getActiveTenant, onBeforeTenantChange } from '@/lib/tenant-store'
 import { pendingInvite } from '@/lib/invites'
 import { isPlatformPath } from '@/lib/navigation'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -40,7 +41,7 @@ import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/s
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { Toaster } from '@/components/ui/sonner'
 import { EchoSoftphone, type CallInfo, type PhoneState, type SoftphoneCredentials } from '@/lib/softphone'
-import type { CallRecordItem, ExtensionItem, LoadState } from '@/types'
+import type { ExtensionItem, LoadState } from '@/types'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 function PageSkeleton() {
@@ -124,7 +125,10 @@ function Console() {
   const canSeeCalls = canPlaceCalls || canRegisterExtensions || can('calls.history.view')
   const queryClient = useQueryClient()
   const declined = useRef(false)
-  const callAttempt = useRef<{ key: string; extensionId: string; direction: CallRecordItem['direction']; tenantId: string; remoteNumber: string; startedAt: string; established: boolean } | null>(null)
+  const callAttempt = useRef<CallAttempt | null>(null)
+  const recordCall = (attempt: CallAttempt) => storeCall(attempt).then(stored => {
+    if (stored) void queryClient.invalidateQueries({ queryKey: ['myCalls'] })
+  })
   useEffect(() => {
     if (call && callExtensionID) {
       const remoteNumber = call.direction === 'outgoing' ? call.to : call.from
@@ -141,22 +145,7 @@ function Console() {
       toast.warning(`Missed call from ${finished.remoteNumber}`, { duration: Infinity, closeButton: true })
     }
     declined.current = false
-    if (!finished || !/^\+?[0-9*#]{2,32}$/.test(finished.remoteNumber)) return
-    const disposition = finished.established ? 'answered' : finished.direction === 'incoming' ? 'missed' : 'cancelled'
-    void gatewayFetch('/v1/me/calls', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', [tenantHeader]: finished.tenantId },
-      body: JSON.stringify({
-        extensionId: finished.extensionId,
-        direction: finished.direction,
-        remoteNumber: finished.remoteNumber,
-        startedAt: finished.startedAt,
-        endedAt: new Date().toISOString(),
-        disposition,
-      }),
-    }).then(response => {
-      if (response.ok) void queryClient.invalidateQueries({ queryKey: ['myCalls'] })
-    }).catch(() => undefined)
+    if (finished) void recordCall(finished)
   }, [call, callExtensionID, callState, queryClient, tenant?.id])
   const callNumber = (numberToCall: string) => {
     if (!selectedExtension || call) return
@@ -304,22 +293,35 @@ function Console() {
     softphones.current.clear()
     return Promise.allSettled(clients.map(client => client.disconnect()))
   }
+  // Ends every line, then records the call that ended with them. The page or the
+  // tenant may be gone before React renders again, so the effect cannot be relied on.
+  const endLines = async () => {
+    await disconnectAll()
+    const attempt = callAttempt.current
+    callAttempt.current = null
+    if (attempt) await recordCall(attempt)
+  }
+  const signingOut = useRef(false)
   const signOut = () => {
+    if (signingOut.current) return
+    signingOut.current = true
+    // Not changeTenant(null): that renders a fresh console, which would load the
+    // session again and register the last line while the page is still leaving.
+    forgetStoredTenant()
     // Logout must not be held hostage by a slow SIP unregister/network timeout.
-    void disconnectAll()
-    void changeTenant(null)
+    const limit = new Promise(resolve => window.setTimeout(resolve, 1500))
     // A top-level same-origin navigation is more reliable across browsers than
     // submitting a dynamically-created form, and lets the Gateway redirect to Keycloak.
-    window.location.assign('/v1/auth/logout')
+    void Promise.race([endLines(), limit]).finally(() => window.location.assign('/v1/auth/logout'))
   }
 
   useEffect(() => {
     disposed.current = false
-    const unsubscribe = onBeforeTenantChange(disconnectAll)
+    const unsubscribe = onBeforeTenantChange(endLines)
     return () => {
       disposed.current = true
       unsubscribe()
-      void disconnectAll()
+      void endLines()
     }
   }, [])
 

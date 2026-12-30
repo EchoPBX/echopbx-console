@@ -23,6 +23,9 @@ export function onBeforeTenantChange(task: BeforeChange) {
   return () => { beforeChange.delete(task) }
 }
 
+/** For sign-out: the next page starts with no tenant, and nothing on this one re-renders. */
+export const forgetStoredTenant = () => storage()?.removeItem(storageKey)
+
 export async function changeTenant(id: string | null): Promise<void> {
   if (id === activeTenant) return
   // A slow SIP unregister must not hold the switch hostage.

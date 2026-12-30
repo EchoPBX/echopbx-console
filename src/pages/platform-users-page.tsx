@@ -12,7 +12,7 @@ import { RowActions } from '@/components/row-actions'
 import { InviteDialog, type RoleOption } from '@/components/invite-dialog'
 import { usePlatformTenants } from '@/pages/platform-tenants-page'
 import { apiCall, apiJSON } from '@/lib/api'
-import { useSession } from '@/lib/session'
+import { sessionKey, useSession } from '@/lib/session'
 
 export type AccountItem = {
   id: string
@@ -43,6 +43,8 @@ export function PlatformUsersPage() {
     setError('')
     try {
       await apiCall(`/v1/platform/users/${account.id}`, { method: 'PUT', body: { platformAdmin }, failure: 'Could not change platform admin access.' })
+      // Giving up your own access changes what this console may show.
+      if (account.id === profile.id) await queryClient.invalidateQueries({ queryKey: sessionKey })
       await queryClient.invalidateQueries({ queryKey: ['platformUsers'] })
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Could not change platform admin access.')

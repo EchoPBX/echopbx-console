@@ -8,7 +8,7 @@ import { Field, FieldGroup, FieldLabel, FieldDescription } from '@/components/ui
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { apiCall, ApiError } from '@/lib/api'
-import { forgetInvite, rememberInvite } from '@/lib/invites'
+import { forgetInvite, inviteToken, rememberInvite } from '@/lib/invites'
 import { landingPath, sessionQuery, sessionKey, useSession } from '@/lib/session'
 import { gatewayFetch } from '@/services/gateway'
 
@@ -31,7 +31,7 @@ export function InviteAcceptPage() {
   const location = useLocation()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const token = decodeURIComponent(location.pathname.slice('/invite/'.length))
+  const token = inviteToken(location.pathname)
   const { me, isPending: sessionPending } = useSession()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -60,6 +60,21 @@ export function InviteAcceptPage() {
     navigate(next ? landingPath(next) : '/login', { replace: true })
   }
 
+  // 404: the invite was used, revoked or expired. Nothing left to return to.
+  const refusal = (failure: unknown, fallback: string) => {
+    if (failure instanceof ApiError && failure.status === 404) {
+      forgetInvite()
+      return invalidInvite
+    }
+    return failure instanceof Error ? failure.message : fallback
+  }
+
+  // A remembered invite brings a signed-in account back here, so leaving must forget it.
+  const leave = () => {
+    forgetInvite()
+    navigate(me ? '/' : '/login')
+  }
+
   const accept = async () => {
     setBusy(true)
     setError('')
@@ -67,9 +82,7 @@ export function InviteAcceptPage() {
       await apiCall(`/v1/invite/${encodeURIComponent(token)}/accept`, { method: 'POST', failure: 'Could not accept this invite.' })
       await finish()
     } catch (failure) {
-      // 404: the invite was used, revoked or expired. Nothing left to return to.
-      if (failure instanceof ApiError && failure.status === 404) forgetInvite()
-      setError(failure instanceof Error ? failure.message : 'Could not accept this invite.')
+      setError(refusal(failure, 'Could not accept this invite.'))
     } finally {
       setBusy(false)
     }
@@ -88,7 +101,7 @@ export function InviteAcceptPage() {
       setPassword('')
       await finish()
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Could not create your account.')
+      setError(refusal(failure, 'Could not create your account.'))
     } finally {
       setBusy(false)
     }
@@ -110,7 +123,7 @@ export function InviteAcceptPage() {
   } else if (invite.error) {
     body = <div className="space-y-4">
       <p role="alert" className="rounded-lg border border-fault/30 bg-fault/5 p-3 text-sm text-fault">{invite.error.message}</p>
-      <Button variant="outline" className="w-full" onClick={() => navigate(me ? '/' : '/login')}>{me ? 'Back to EchoPBX' : 'Go to sign-in'}</Button>
+      <Button variant="outline" className="w-full" onClick={leave}>{me ? 'Back to EchoPBX' : 'Go to sign-in'}</Button>
     </div>
   } else {
     const details = invite.data
@@ -154,6 +167,7 @@ export function InviteAcceptPage() {
       </div>}
 
       {error && <p role="alert" className="text-sm text-fault">{error}</p>}
+      {me && <Button type="button" variant="ghost" className="w-full" disabled={busy} onClick={leave}>Not now</Button>}
     </div>
   }
 
