@@ -145,7 +145,7 @@ export function InviteAcceptPage() {
           </Field>
         </FieldGroup>
         <Button type="submit" className="w-full" disabled={busy || !name.trim() || !password}>{busy ? 'Creating account…' : 'Create account and accept'}</Button>
-        <p className="text-center text-xs text-muted-foreground">Already have an account? <button type="button" className="font-medium text-connected hover:underline" onClick={signIn}>Sign in instead</button></p>
+        <p className="text-center text-xs text-muted-foreground">Already have an account? <button type="button" className="font-medium text-connected hover:underline pointer-coarse:min-h-11" onClick={signIn}>Sign in instead</button></p>
       </form>}
 
       {!me && !details.localSignup && <div className="space-y-3">
@@ -160,7 +160,7 @@ export function InviteAcceptPage() {
   return <main className="flex min-h-svh flex-col items-center justify-center gap-6 bg-background p-6 md:p-10">
     <Card className="w-full max-w-md shadow-sm">
       <CardHeader>
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-connected">EchoPBX</p>
+        <img src="/brand/echopbx-mark.svg" alt="EchoPBX" className="mb-2 size-9" />
         <CardTitle className="text-2xl tracking-tight">You are invited</CardTitle>
         <CardDescription>Accept to join the tenants below.</CardDescription>
       </CardHeader>

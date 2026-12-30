@@ -3,7 +3,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { DataList } from '@/components/data-list'
+import { RowActions } from '@/components/row-actions'
 import { apiCall } from '@/lib/api'
 import type { InviteItem } from '@/lib/members'
 
@@ -42,15 +43,19 @@ export function PendingInvitesTable({ tenantId, invites, loading, error, onRetry
 
   return <>
     {invites && invites.length === 0 && <p className="py-6 text-sm text-muted-foreground">No pending invites.</p>}
-    {invites && invites.length > 0 && <Table>
-      <TableHeader><TableRow><TableHead>Email</TableHead><TableHead>Role</TableHead><TableHead>Expires</TableHead><TableHead className="text-right"><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
-      <TableBody>{invites.map(invite => <TableRow key={invite.id}>
-        <TableCell className="font-medium">{invite.email}</TableCell>
-        <TableCell className="capitalize text-muted-foreground">{invite.role}</TableCell>
-        <TableCell className="text-muted-foreground">{new Date(invite.expiresAt).toLocaleDateString()}</TableCell>
-        <TableCell className="text-right"><Button size="sm" variant="ghost" className="text-fault" onClick={() => { setRevokeError(''); setRevoking(invite) }}>Revoke</Button></TableCell>
-      </TableRow>)}</TableBody>
-    </Table>}
+    {invites && invites.length > 0 && <DataList
+      label="Pending invites"
+      rows={invites}
+      rowKey={invite => invite.id}
+      columns={[
+        { header: 'Email', cell: invite => <span className="font-medium">{invite.email}</span> },
+        { header: 'Role', cell: invite => <span className="capitalize text-muted-foreground">{invite.role}</span> },
+        { header: 'Expires', cell: invite => <span className="text-muted-foreground">{new Date(invite.expiresAt).toLocaleDateString()}</span> },
+      ]}
+      title={invite => invite.email}
+      details={invite => <><span className="capitalize">{invite.role}</span><span>Expires {new Date(invite.expiresAt).toLocaleDateString()}</span></>}
+      actions={invite => <RowActions label={invite.email} actions={[{ label: 'Revoke invite', destructive: true, onSelect: () => { setRevokeError(''); setRevoking(invite) } }]} />}
+    />}
 
     <AlertDialog open={revoking !== null} onOpenChange={open => { if (!open && !busy) setRevoking(null) }}>
       <AlertDialogContent>

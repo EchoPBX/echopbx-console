@@ -3,10 +3,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { DataList } from '@/components/data-list'
+import { PageHeader } from '@/components/page-header'
+import { RowActions } from '@/components/row-actions'
 import { InviteDialog, type RoleOption } from '@/components/invite-dialog'
 import { usePlatformTenants } from '@/pages/platform-tenants-page'
 import { apiCall, apiJSON } from '@/lib/api'
@@ -64,42 +66,33 @@ export function PlatformUsersPage() {
     }
   }
 
-  return <section className="py-8">
-    <div className="flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <h1 className="text-3xl font-semibold tracking-tight">All users</h1>
-        <p className="mt-2 text-sm text-muted-foreground">Every account, the tenants it belongs to, and platform admin access.</p>
-      </div>
-      <Button onClick={() => setInviting(true)} disabled={!tenants.data}>Invite account</Button>
-    </div>
+  const memberships = (account: AccountItem) => <span className="flex flex-wrap gap-1.5">
+    {account.memberships.length === 0 && <span className="text-sm text-muted-foreground">No tenants</span>}
+    {account.memberships.map(membership => <Badge key={membership.tenantId} variant="outline" className="font-normal">{membership.tenantName} · <span className="capitalize">{membership.role}</span></Badge>)}
+  </span>
+  const adminSwitch = (account: AccountItem) => <Switch aria-label={`Platform admin for ${account.name}`} checked={account.platformAdmin} disabled={busyID === account.id} onCheckedChange={value => void setAdmin(account, value)} />
+
+  return <section className="py-6">
+    <PageHeader title="All users" description="Platform admins see and manage every tenant." action={<Button onClick={() => setInviting(true)} disabled={!tenants.data}>Invite account</Button>} />
     {error && <p role="alert" className="mt-5 rounded-lg border border-fault/30 bg-fault/5 p-3 text-sm text-fault">{error}</p>}
 
-    <Card className="mt-7 shadow-none"><CardHeader><CardTitle className="text-base">Accounts</CardTitle><CardDescription>Platform admins see and manage every tenant.</CardDescription></CardHeader><CardContent>
+    <Card className="mt-6 shadow-none"><CardContent>
       {accounts.isPending && <div role="status" aria-label="Loading accounts" className="space-y-3"><Skeleton className="h-9 w-full" /><Skeleton className="h-9 w-full" /></div>}
       {accounts.error && <div role="alert" className="flex items-center justify-between gap-4 text-sm text-fault"><span>{accounts.error.message}</span><Button variant="outline" size="sm" onClick={() => void accounts.refetch()}>Try again</Button></div>}
       {accounts.data && accounts.data.length === 0 && <p className="py-6 text-sm text-muted-foreground">No accounts yet.</p>}
-      {accounts.data && accounts.data.length > 0 && <Table>
-        <TableHeader><TableRow><TableHead>Account</TableHead><TableHead>Tenants</TableHead><TableHead>Platform admin</TableHead><TableHead className="text-right"><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
-        <TableBody>{accounts.data.map(account => {
-          const self = account.id === profile.id
-          return <TableRow key={account.id}>
-            <TableCell><div className="font-medium">{account.name}</div><div className="text-xs text-muted-foreground">{account.email}</div></TableCell>
-            <TableCell><div className="flex flex-wrap gap-1.5">
-              {account.memberships.length === 0 && <span className="text-sm text-muted-foreground">No tenants</span>}
-              {account.memberships.map(membership => <Badge key={membership.tenantId} variant="outline" className="font-normal">{membership.tenantName} · <span className="capitalize">{membership.role}</span></Badge>)}
-            </div></TableCell>
-            <TableCell>
-              <div className="flex items-center gap-2">
-                <Switch aria-label={`Platform admin for ${account.name}`} checked={account.platformAdmin} disabled={busyID === account.id} onCheckedChange={value => void setAdmin(account, value)} />
-                <span className="text-xs text-muted-foreground">{account.platformAdmin ? 'Yes' : 'No'}</span>
-              </div>
-            </TableCell>
-            <TableCell className="text-right">
-              {!self && <Button size="sm" variant="ghost" className="text-fault" disabled={busyID === account.id} onClick={() => { setError(''); setDeleting(account) }}>Delete account</Button>}
-            </TableCell>
-          </TableRow>
-        })}</TableBody>
-      </Table>}
+      {accounts.data && accounts.data.length > 0 && <DataList
+        label="Accounts"
+        rows={accounts.data}
+        rowKey={account => account.id}
+        columns={[
+          { header: 'Account', cell: account => <><div className="font-medium">{account.name}</div><div className="text-xs text-muted-foreground">{account.email}</div></> },
+          { header: 'Tenants', cell: memberships, className: 'whitespace-normal' },
+          { header: 'Platform admin', cell: adminSwitch },
+        ]}
+        title={account => account.name}
+        details={account => <><span className="basis-full break-all">{account.email}</span>{memberships(account)}<span className="flex min-h-11 basis-full items-center gap-2">{adminSwitch(account)}Platform admin</span></>}
+        actions={account => account.id === profile.id ? <span className="inline-block size-8" /> : <RowActions label={account.name} actions={[{ label: 'Delete account', destructive: true, disabled: busyID === account.id, onSelect: () => { setError(''); setDeleting(account) } }]} />}
+      />}
     </CardContent></Card>
 
     {tenants.error && <p role="alert" className="mt-5 text-sm text-fault">{tenants.error.message} Inviting is unavailable until it loads.</p>}

@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { PageHeader } from '@/components/page-header'
 import { toast } from 'sonner'
 import { asteriskEndpoint } from '@/lib/endpoints'
 import { useSession } from '@/lib/session'
@@ -68,21 +69,15 @@ export function ExtensionDetailPage({ extensionID }: { extensionID: string }) {
     }
   }
 
-  return <section className="py-8">
+  return <section className="py-6">
     {query.isPending ? <p className="mt-8 text-sm text-muted-foreground">Loading extension details…</p>
       : query.error ? <p role="alert" className="mt-6 rounded-lg border border-fault/30 bg-fault/5 p-3 text-sm text-fault">{query.error.message}</p>
       : !extension ? <p role="status" className="mt-6 rounded-lg border border-border p-4 text-sm text-muted-foreground">This extension was not found or is disabled.</p>
       : <>
-        <div className="mt-6 flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h1 className="text-3xl font-semibold tracking-tight">{extension.number}</h1>
-            <p className="mt-2 text-sm text-muted-foreground">{extension.name}</p>
-          </div>
-          <div className="flex items-center gap-3">
-            <Badge variant="outline" className={extension.provisioningState === 'active' ? 'border-connected/30 text-connected' : extension.provisioningState === 'error' ? 'border-fault/30 text-fault' : 'text-muted-foreground'}>{extension.provisioningState || 'active'}</Badge>
-            <Button variant="outline" className="text-fault" disabled={busy} onClick={() => { setActionError(''); setConfirmOpen(true) }}>Delete extension</Button>
-          </div>
-        </div>
+        <PageHeader title={extension.number} mono description={extension.name} action={<>
+          <Badge variant="outline" className={extension.provisioningState === 'active' ? 'border-connected/30 text-connected' : extension.provisioningState === 'error' ? 'border-fault/30 text-fault' : 'text-muted-foreground'}>{extension.provisioningState || 'active'}</Badge>
+          <Button variant="outline" className="text-fault" disabled={busy} onClick={() => { setActionError(''); setConfirmOpen(true) }}>Delete extension</Button>
+        </>} />
         {actionError && <p role="alert" className="mt-5 rounded-lg border border-fault/30 bg-fault/5 p-3 text-sm text-fault">{actionError}</p>}
 
         <div className="mt-7 grid gap-5 lg:grid-cols-2">

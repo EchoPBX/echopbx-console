@@ -1,12 +1,13 @@
 import { useState } from 'react'
-import { Link } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { DataList } from '@/components/data-list'
+import { PageHeader } from '@/components/page-header'
+import { RowActions } from '@/components/row-actions'
 import { InviteDialog } from '@/components/invite-dialog'
 import { PendingInvitesTable } from '@/components/pending-invites-table'
 import { apiCall } from '@/lib/api'
@@ -41,45 +42,43 @@ export function UsersPage({ currentUserID }: { currentUserID: string }) {
     }
   }
 
-  return <section className="py-8">
-    <div className="flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <h1 className="text-3xl font-semibold tracking-tight">Members</h1>
-        <p className="mt-2 text-sm text-muted-foreground">People who can sign in to {tenant?.name ?? 'this tenant'}, and the invites still waiting for an answer.</p>
-      </div>
-      <Button onClick={() => setInviting(true)} disabled={!roles.data}>Invite member</Button>
-    </div>
+  return <section className="py-6">
+    <PageHeader title="Members" description={`People who can sign in to ${tenant?.name ?? 'this tenant'}.`} action={<Button onClick={() => setInviting(true)} disabled={!roles.data}>Invite member</Button>} />
     {error && <p role="alert" className="mt-5 rounded-lg border border-fault/30 bg-fault/5 p-3 text-sm text-fault">{error}</p>}
     {roles.error && <p role="alert" className="mt-5 text-sm text-fault">{roles.error.message} Inviting is unavailable until it loads.</p>}
 
-    <Tabs defaultValue="members" className="mt-7">
-      <TabsList>
+    <Tabs defaultValue="members" className="mt-6">
+      <TabsList className="mt-0">
         <TabsTrigger value="members">Members{members.data ? ` (${members.data.length})` : ''}</TabsTrigger>
         <TabsTrigger value="invites">Pending invites{invites.data ? ` (${invites.data.length})` : ''}</TabsTrigger>
       </TabsList>
 
       <TabsContent value="members" className="mt-5">
-        <Card className="shadow-none"><CardHeader><CardTitle className="text-base">Active members</CardTitle><CardDescription>Removing a member keeps their account, so they can still sign in to other tenants.</CardDescription></CardHeader><CardContent>
+        <Card className="shadow-none"><CardContent>
           {members.isPending && <div role="status" aria-label="Loading members" className="space-y-3"><Skeleton className="h-9 w-full" /><Skeleton className="h-9 w-full" /></div>}
           {members.error && <div role="alert" className="flex items-center justify-between gap-4 text-sm text-fault"><span>{members.error.message}</span><Button variant="outline" size="sm" onClick={() => void members.refetch()}>Try again</Button></div>}
           {members.data && members.data.length === 0 && <p className="py-6 text-sm text-muted-foreground">No active members found.</p>}
-          {members.data && members.data.length > 0 && <Table>
-            <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Email</TableHead><TableHead>Role</TableHead><TableHead className="text-right"><span className="sr-only">Actions</span></TableHead></TableRow></TableHeader>
-            <TableBody>{members.data.map(user => <TableRow key={user.id}>
-              <TableCell className="font-medium">{user.name}</TableCell>
-              <TableCell className="text-muted-foreground">{user.email}</TableCell>
-              <TableCell className="capitalize text-muted-foreground">{user.role}</TableCell>
-              <TableCell className="text-right"><div className="inline-flex items-center gap-2">
-                <Link className="font-medium text-connected hover:underline" to={`/users/${user.id}`}>View details</Link>
-                {user.id !== currentUserID && <Button size="sm" variant="ghost" className="text-fault" disabled={busy} onClick={() => { setError(''); setRemoving(user) }}>Remove from tenant</Button>}
-              </div></TableCell>
-            </TableRow>)}</TableBody>
-          </Table>}
+          {members.data && members.data.length > 0 && <DataList
+            label="Members"
+            rows={members.data}
+            rowKey={user => user.id}
+            columns={[
+              { header: 'Name', cell: user => <span className="font-medium">{user.name}</span> },
+              { header: 'Email', cell: user => <span className="text-muted-foreground">{user.email}</span> },
+              { header: 'Role', cell: user => <span className="capitalize text-muted-foreground">{user.role}</span> },
+            ]}
+            title={user => user.name}
+            details={user => <><span className="break-all">{user.email}</span><span className="capitalize">{user.role}</span></>}
+            actions={user => <RowActions label={user.name} actions={[
+              { label: 'View details', to: `/users/${user.id}` },
+              ...(user.id !== currentUserID ? [{ label: 'Remove from tenant', destructive: true, disabled: busy, onSelect: () => { setError(''); setRemoving(user) } }] : []),
+            ]} />}
+          />}
         </CardContent></Card>
       </TabsContent>
 
       <TabsContent value="invites" className="mt-5">
-        <Card className="shadow-none"><CardHeader><CardTitle className="text-base">Pending invites</CardTitle><CardDescription>An invite joins its person once they accept. The link expires after 7 days.</CardDescription></CardHeader><CardContent>
+        <Card className="shadow-none"><CardContent>
           <PendingInvitesTable tenantId={tenantId} invites={invites.data} loading={invites.isPending} error={invites.error} onRetry={() => void invites.refetch()} />
         </CardContent></Card>
       </TabsContent>

@@ -3,10 +3,10 @@ import { Link, useLocation } from 'react-router'
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb'
 import { documentTitle, routeCrumbs } from '@/lib/navigation'
 
-export function AppBreadcrumb({ tenantName }: { tenantName?: string }) {
+export function AppBreadcrumb({ tenantName, alert = '' }: { tenantName?: string; alert?: string }) {
   const { pathname } = useLocation()
   const crumbs = routeCrumbs(pathname, tenantName)
-  const title = documentTitle(crumbs)
+  const title = alert || documentTitle(crumbs)
   useEffect(() => {
     document.title = title
     return () => { document.title = 'EchoPBX' }

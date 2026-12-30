@@ -39,7 +39,7 @@ export function StepInspector({
       <label className="mt-4 block text-sm font-medium" htmlFor="step-kind">Action</label>
       <select
         id="step-kind"
-        className="mt-1.5 h-9 w-full rounded-3xl border border-transparent bg-input/50 px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 disabled:opacity-50"
+        className="mt-1.5 h-9 w-full rounded-lg border border-input bg-card px-3 pointer-coarse:h-11 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 disabled:opacity-50"
         value={step.kind}
         disabled={readOnly || step.kind === 'unknown'}
         onChange={(event) => onChange(newStep(event.target.value as DialplanStep['kind'], step.context || context, extensions, tenantNumber))}
@@ -52,7 +52,7 @@ export function StepInspector({
           <>
             <div>
               <Label htmlFor="step-endpoint">Extension</Label>
-              <select id="step-endpoint" className="mt-1.5 h-9 w-full rounded-3xl border border-transparent bg-input/50 px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 disabled:opacity-50" value={step.endpointId ?? ''} disabled={readOnly} onChange={(event) => onChange({ ...step, endpointId: event.target.value })}>
+              <select id="step-endpoint" className="mt-1.5 h-9 w-full rounded-lg border border-input bg-card px-3 pointer-coarse:h-11 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 disabled:opacity-50" value={step.endpointId ?? ''} disabled={readOnly} onChange={(event) => onChange({ ...step, endpointId: event.target.value })}>
                 <option value="">Choose an extension</option>
                 {extensions.map((item) => <option key={item.id} value={endpointID(item.number, tenantNumber)}>{item.number} · {item.name}</option>)}
                 {step.endpointId && !extensions.some((item) => endpointID(item.number, tenantNumber) === step.endpointId) && <option value={step.endpointId}>{step.endpointId} · missing</option>}

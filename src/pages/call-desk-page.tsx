@@ -1,66 +1,72 @@
+import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
-import { Activity } from 'lucide-react'
+import { PhoneCall } from 'lucide-react'
 import { CallHistory } from '@/components/calls/call-history'
+import { DisabledHint } from '@/components/disabled-hint'
+import { PageHeader } from '@/components/page-header'
 import { Badge } from '@/components/ui/badge'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import type { LoadState } from '@/types'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import type { ExtensionItem } from '@/types'
 
-export function CallDeskPage({ loadState, canSeeCalls, canCall, onCall }: {
-  loadState: LoadState
+export type DeskPhone = {
+  lineState: 'Not registered' | 'Ready' | 'In call'
+  line: ExtensionItem | undefined
+  registered: boolean
+  busy: boolean
+  error: string
+  onRegister: () => void
+  onOpen: () => void
+}
+
+export function CallDeskPage({ canSeeCalls, canCall, callBlocked, onCall, phone }: {
   canSeeCalls: boolean
   canCall: boolean
+  callBlocked: string
   onCall: (number: string) => void
+  phone: DeskPhone | null
 }) {
-  return <>
-    <section className="flex flex-col justify-between gap-5 py-8 sm:flex-row sm:items-end">
-      <div>
-        <p className="mb-2 text-sm font-medium text-connected">Operator workspace</p>
-        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Your call desk</h1>
-        <p className="mt-2 max-w-xl text-sm text-muted-foreground">A clear line to your team and customers.</p>
-      </div>
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <Activity className="size-4" aria-hidden="true" />
-        <span>{loadState === 'online' ? 'System is up' : loadState === 'offline' ? 'System is unavailable' : 'Checking system status'}</span>
-      </div>
-    </section>
+  const [number, setNumber] = useState('')
+  const dial = (event: FormEvent) => {
+    event.preventDefault()
+    if (canCall && number.trim()) onCall(number)
+  }
+  return <section className="space-y-6 py-6">
+    <PageHeader title="Call desk" />
 
-    <div className="grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_340px]">
-      <div className="space-y-7">
-        <section className="relative overflow-hidden rounded-2xl bg-control-room px-6 py-7 text-white sm:px-8 sm:py-9" aria-labelledby="connection-title">
-          <div className="absolute -right-20 -top-28 size-80 rounded-full border border-white/[0.07] shadow-[0_0_0_32px_rgba(255,255,255,0.02),0_0_0_64px_rgba(255,255,255,0.015)]" aria-hidden="true" />
-          <div className="relative flex flex-col justify-between gap-7 md:flex-row md:items-end">
-            <div className="max-w-lg">
-              <Badge className={`mb-4 border-0 ${loadState === 'online' ? 'bg-connected/20 text-emerald-200' : 'bg-signal-amber/20 text-amber-100'}`}>
-                <span className={`mr-1.5 size-1.5 rounded-full ${loadState === 'online' ? 'bg-emerald-300' : 'bg-signal-amber'}`} />
-                {loadState === 'offline' ? 'System unavailable' : 'System up'}
-              </Badge>
-              <h2 id="connection-title" className="text-2xl font-semibold tracking-tight sm:text-[28px]">
-                {loadState === 'offline' ? 'EchoPBX is unavailable' : 'Ready when you are.'}
-              </h2>
-              <p className="mt-3 max-w-md text-sm leading-6 text-slate-300">
-                {loadState === 'offline' ? 'Please try again in a moment.' : 'Open Voice to connect an assigned line, then place and receive calls from your desk.'}
-              </p>
+    {phone && <Card className="shadow-none">
+      <CardContent className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-medium">Your line</h2>
+              <Badge variant="outline" className={phone.lineState === 'Ready' ? 'border-connected/40 text-connected' : phone.lineState === 'In call' ? 'border-missed/40 text-missed' : 'text-muted-foreground'}>{phone.lineState}</Badge>
             </div>
-            <div className="flex items-center gap-2 border-t border-white/15 pt-5 text-sm md:border-l md:border-t-0 md:pl-7 md:pt-0"><span className={`size-2 rounded-full ${loadState === 'online' ? 'bg-emerald-300' : 'bg-signal-amber'}`} />{loadState === 'online' ? 'Available' : 'Unavailable'}</div>
+            <p className="mt-1 truncate text-sm text-muted-foreground">{phone.line ? `${phone.line.number} · ${phone.line.name}` : 'No extension is assigned to you yet. Ask an administrator.'}</p>
           </div>
-        </section>
+          {phone.registered
+            ? <Button type="button" variant="outline" onClick={phone.onOpen}>Open phone</Button>
+            : phone.line && <Button type="button" disabled={phone.busy} onClick={phone.onRegister}>{phone.busy ? 'Registering…' : 'Register'}</Button>}
+        </div>
+        {phone.error && <p role="alert" className="text-sm text-fault">{phone.error}</p>}
+        <form onSubmit={dial} className="flex max-w-md gap-2">
+          <Input aria-label="Number to call" inputMode="tel" placeholder="Number or extension" className="font-mono" value={number} onChange={event => setNumber(event.target.value.replace(/[^\d+*#() -]/g, '').slice(0, 32))} />
+          <DisabledHint reason={callBlocked}>
+            <Button type="submit" disabled={!canCall || !number.trim()}><PhoneCall />Call</Button>
+          </DisabledHint>
+        </form>
+      </CardContent>
+    </Card>}
 
-        <Card className="border-border/80 shadow-none">
-          <CardHeader className="flex-row items-start justify-between space-y-0">
-            <div>
-              <CardTitle className="text-base">Recent calls</CardTitle>
-              <CardDescription className="mt-1">Your latest calls on this account. Save a number to your address book.</CardDescription>
-            </div>
-            {canSeeCalls && <Link className="text-sm font-medium text-connected hover:underline" to="/history">All calls</Link>}
-          </CardHeader>
-          <CardContent>
-            {canSeeCalls ? <CallHistory canCall={canCall} onCall={onCall} /> : <p className="border-t border-border pt-5 text-sm text-muted-foreground">Call history appears here for accounts that can use the phone.</p>}
-          </CardContent>
-        </Card>
-      </div>
-
-      <div className="hidden xl:block"><p className="rounded-xl border border-dashed border-border p-5 text-sm text-muted-foreground">Open the phone from the top-right button. It stays available as you navigate.</p></div>
-    </div>
-
-  </>
+    <Card className="shadow-none">
+      <CardHeader className="flex flex-row items-center justify-between gap-4">
+        <CardTitle>Recent calls</CardTitle>
+        {canSeeCalls && <Link className="inline-flex items-center text-sm font-medium text-connected hover:underline pointer-coarse:min-h-11" to="/history">All calls</Link>}
+      </CardHeader>
+      <CardContent>
+        {canSeeCalls ? <CallHistory canCall={canCall} callBlocked={callBlocked} onCall={onCall} /> : <p className="text-sm text-muted-foreground">Call history appears here for accounts that can use the phone.</p>}
+      </CardContent>
+    </Card>
+  </section>
 }

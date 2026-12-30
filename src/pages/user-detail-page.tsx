@@ -9,6 +9,9 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { apiCall } from '@/lib/api'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { DataList } from '@/components/data-list'
+import { PageHeader } from '@/components/page-header'
+import { RowActions } from '@/components/row-actions'
 import { toast } from 'sonner'
 import { gatewayFetch } from '@/services/gateway'
 import type { ContactItem, ExtensionItem, UserItem } from '@/types'
@@ -78,7 +81,21 @@ export function AccountAddressBook({ userID }: { userID: string }) {
       {contactsQuery.isPending && <p className="text-sm text-muted-foreground">Loading contacts…</p>}
       {contactsQuery.error && <p role="alert" className="text-sm text-fault">{contactsQuery.error.message}</p>}
       {!contactsQuery.isPending && contacts.length === 0 && <p className="text-sm text-muted-foreground">This account has no contacts yet.</p>}
-      {contacts.length > 0 && <div className="overflow-x-auto"><table className="w-full min-w-[480px] text-left text-sm"><thead><tr className="border-b text-xs text-muted-foreground"><th className="pb-3 font-medium">Name</th><th className="pb-3 font-medium">Number</th><th className="pb-3 text-right font-medium"><span className="sr-only">Actions</span></th></tr></thead><tbody className="divide-y divide-border">{contacts.map(contact => <tr key={contact.id}><td className="py-3 font-medium">{contact.name}</td><td className="py-3 font-mono text-xs">{contact.number}</td><td className="py-3 text-right"><Button type="button" size="sm" variant="ghost" onClick={() => { setEditing(contact); setName(contact.name); setNumber(contact.number); setError('') }}>Edit</Button><Button type="button" size="sm" variant="ghost" className="text-fault" onClick={() => { setError(''); setPendingRemove(contact) }}>Remove</Button></td></tr>)}</tbody></table></div>}
+      {contacts.length > 0 && <DataList
+        label="Contacts"
+        rows={contacts}
+        rowKey={contact => contact.id}
+        columns={[
+          { header: 'Name', cell: contact => <span className="font-medium">{contact.name}</span> },
+          { header: 'Number', cell: contact => <span className="font-mono text-xs">{contact.number}</span> },
+        ]}
+        title={contact => contact.name}
+        details={contact => <span className="font-mono">{contact.number}</span>}
+        actions={contact => <RowActions label={contact.name} actions={[
+          { label: 'Edit', onSelect: () => { setEditing(contact); setName(contact.name); setNumber(contact.number); setError('') } },
+          { label: 'Remove', destructive: true, onSelect: () => { setError(''); setPendingRemove(contact) } },
+        ]} />}
+      />}
       <ConfirmDialog open={pendingRemove !== null} onOpenChange={open => { if (!open) setPendingRemove(null) }} busy={removing} error={error} title={`Remove ${pendingRemove?.name ?? 'this contact'}?`} description="They are removed from this account’s address book. Their name stops showing in call history for this account." confirmLabel="Remove contact" onConfirm={() => { if (pendingRemove) void remove(pendingRemove) }} />
     </div>
     <form className="space-y-4 border-t border-border pt-4 xl:border-l xl:border-t-0 xl:pl-6 xl:pt-0" onSubmit={event => void save(event)}>
@@ -175,15 +192,9 @@ export function UserDetailPage({ userID, viewerIsOwner, currentUserID }: { userI
     }
   }
 
-  return <section className="py-8">
-    {loading ? <p className="mt-8 text-sm text-muted-foreground">Loading user details…</p> : error && !user ? <p role="alert" className="mt-6 rounded-lg border border-fault/30 bg-fault/5 p-3 text-sm text-fault">{error}</p> : user && <>
-      <div className="mt-6 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-semibold tracking-tight">{user.name}</h1>
-          <p className="mt-2 text-sm text-muted-foreground">{user.email}</p>
-        </div>
-        {user.id !== currentUserID && <Button variant="outline" className="text-fault" disabled={busy} onClick={() => { setError(''); setRemoveOpen(true) }}>Remove from tenant</Button>}
-      </div>
+  return <section className="py-6">
+    {loading ? <p className="text-sm text-muted-foreground">Loading user details…</p> : error && !user ? <p role="alert" className="rounded-lg border border-fault/30 bg-fault/5 p-3 text-sm text-fault">{error}</p> : user && <>
+      <PageHeader title={user.name} description={user.email} action={user.id !== currentUserID && <Button variant="outline" className="text-fault" disabled={busy} onClick={() => { setError(''); setRemoveOpen(true) }}>Remove from tenant</Button>} />
       {error && <p role="alert" className="mt-5 rounded-lg border border-fault/30 bg-fault/5 p-3 text-sm text-fault">{error}</p>}
       <Card className="mt-6 max-w-xl shadow-none"><CardHeader><CardTitle className="text-base">Access role</CardTitle><CardDescription>Choose what this user can see and manage in EchoPBX.</CardDescription></CardHeader><CardContent><Select value={user.role} onValueChange={value=>void updateRole(value)} disabled={busy}><SelectTrigger aria-label="User role"><SelectValue /></SelectTrigger><SelectContent>{availableRoles.map(role=><SelectItem key={role.name} value={role.name}>{role.name}{role.description?` — ${role.description}`:''}</SelectItem>)}</SelectContent></Select></CardContent></Card>
       <Card className="mt-7 shadow-none"><CardHeader><CardTitle className="text-base">Assigned extensions</CardTitle><CardDescription>Choose which internal extensions this user can use in the web phone.</CardDescription></CardHeader><CardContent>

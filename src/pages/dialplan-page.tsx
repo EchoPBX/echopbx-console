@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import type { NodeMouseHandler } from '@xyflow/react'
+import { ChevronRight } from 'lucide-react'
 import { DialplanCanvas } from '@/components/dialplan/canvas'
 import { contextFlow, newStep, type FlowNode } from '@/components/dialplan/model'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { PageHeader } from '@/components/page-header'
+import { useMediaQuery } from '@/hooks/use-media-query'
 import { useSession } from '@/lib/session'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { toast } from 'sonner'
@@ -22,6 +26,7 @@ export function DialplanPage() {
   const [busy, setBusy] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const { tenant } = useSession()
+  const wide = useMediaQuery('(min-width: 1024px)')
 
   const load = async () => {
     setLoading(true)
@@ -104,17 +109,43 @@ export function DialplanPage() {
   }
 
   return (
-    <section className="flex h-[calc(100svh-7.5rem)] min-h-[640px] flex-col py-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-semibold tracking-tight">Dialplan</h1>
-          <p className="mt-2 max-w-2xl text-sm text-muted-foreground">Each context is a diagram of its extensions. Open an extension to edit the steps a call follows.</p>
-        </div>
-      </div>
+    <section className={wide ? 'flex h-[calc(100svh-7.5rem)] min-h-[640px] flex-col py-6' : 'py-6'}>
+      <PageHeader title="Dialplan" description="Each context holds the extensions a call can reach. Open one to edit its steps." />
       {graph?.asterisk === 'unavailable' && <p role="alert" className="mt-4 rounded-lg border border-signal-amber/40 bg-signal-amber/10 p-3 text-sm">Asterisk could not be read. Routes already stored in EchoPBX are shown, and new routes stay unpublished until Asterisk is available.</p>}
       {graph?.asterisk === 'not_configured' && <p className="mt-4 rounded-lg border border-border bg-card p-3 text-sm text-muted-foreground">Asterisk is not connected. Routes are saved in EchoPBX and published when Realtime is configured.</p>}
       {error && <p role="alert" className="mt-4 rounded-lg border border-fault/30 bg-fault/5 p-3 text-sm text-fault">{error}</p>}
-      <div className="mt-4 grid min-h-0 flex-1 gap-4 lg:grid-cols-[250px_minmax(0,1fr)]">
+      {!wide ? <div className="mt-4 space-y-4">
+        {loading && <p className="text-sm text-muted-foreground">Loading the dialplan…</p>}
+        {graph && <Select value={selected?.name ?? ''} onValueChange={(value) => navigate(`/dialplan/${encodeURIComponent(value)}`)}>
+          <SelectTrigger aria-label="Context" className="w-full font-mono"><SelectValue placeholder="Choose a context" /></SelectTrigger>
+          <SelectContent position="popper">{graph.contexts.map((item) => <SelectItem key={item.name} value={item.name}>{item.name}{item.phone ? ' (phones)' : ''}</SelectItem>)}</SelectContent>
+        </Select>}
+        {selected && <div className="rounded-xl border border-border bg-card p-4">
+          {selectedRoutes.length ? <ul aria-label="Routes" className="divide-y divide-border">
+            {selectedRoutes.map((item) => <li key={item.extension}>
+              <Link to={`/dialplan/${encodeURIComponent(selected.name)}/${encodeURIComponent(item.extension)}`} className="flex min-h-12 items-center gap-3 py-2">
+                <span className="font-mono text-sm">{item.extension}</span>
+                <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{item.name !== item.extension ? item.name : ''}</span>
+                <span className="text-xs text-muted-foreground">{item.steps.length} step{item.steps.length === 1 ? '' : 's'}</span>
+                <ChevronRight className="size-4 text-muted-foreground" />
+              </Link>
+            </li>)}
+          </ul> : <p className="text-sm text-muted-foreground">No routes in this context yet. Add a number or a pattern such as _9X.</p>}
+          <div className="mt-3 space-y-2 border-t border-border pt-3">
+                  <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); void createRoute() }}>
+                    <Input aria-label="New extension" className="min-w-0 flex-1 font-mono" placeholder="100 or _9X." value={extension} onChange={(event) => setExtension(event.target.value)} />
+                    <Button type="submit" size="sm" disabled={busy || !extension.trim()}>Add route</Button>
+                  </form>
+            {!selected.phone && selectedRoutes.length === 0 && <Button type="button" size="sm" variant="ghost" className="text-fault" disabled={busy} onClick={() => { setError(''); setConfirmDelete(true) }}>Delete context</Button>}
+          </div>
+        </div>}
+        <div className="rounded-xl border border-border bg-card p-4">
+          <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); void createContext() }}>
+            <Input aria-label="New context" placeholder="echopbx-inbound" value={contextName} onChange={(event) => setContextName(event.target.value)} />
+            <Button type="submit" size="sm" className="shrink-0" disabled={busy || !contextName.trim()}>Add context</Button>
+          </form>
+        </div>
+      </div> : <div className="mt-4 grid min-h-0 flex-1 gap-4 grid-cols-[250px_minmax(0,1fr)]">
         <aside className="flex min-h-0 flex-col rounded-xl border border-border bg-card">
           <div className="border-b border-border px-3 py-2 text-xs font-medium text-muted-foreground">Contexts</div>
           <div className="min-h-0 flex-1 overflow-y-auto p-2">
@@ -155,7 +186,7 @@ export function DialplanPage() {
             <p className="p-6 text-sm text-muted-foreground">{loading ? 'Loading the dialplan…' : 'Choose a context.'}</p>
           )}
         </div>
-      </div>
+      </div>}
       <ConfirmDialog open={confirmDelete} onOpenChange={open => { if (!open) setConfirmDelete(false) }} busy={busy} error={error} title={`Delete context ${selected?.name ?? ''}?`} description="The context is removed from the dialplan. This cannot be undone." confirmLabel="Delete context" onConfirm={() => void removeContext()} />
     </section>
   )

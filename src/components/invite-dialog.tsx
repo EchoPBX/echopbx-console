@@ -27,13 +27,15 @@ export function InviteDialog(props: Props) {
   const { open, onOpenChange, roles } = props
   const queryClient = useQueryClient()
   const [email, setEmail] = useState('')
-  const [role, setRole] = useState(roles[0]?.name ?? '')
+  // The least privileged role, so nobody is made an admin by leaving the default.
+  const defaultRole = roles.find(item => item.name === 'agent')?.name ?? ''
+  const [role, setRole] = useState(defaultRole)
   const [picked, setPicked] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [created, setCreated] = useState<InvitedToken | null>(null)
 
-  const reset = () => { setEmail(''); setRole(roles[0]?.name ?? ''); setPicked({}); setBusy(false); setError(''); setCreated(null) }
+  const reset = () => { setEmail(''); setRole(defaultRole); setPicked({}); setBusy(false); setError(''); setCreated(null) }
   const close = (next: boolean) => { if (!next) reset(); onOpenChange(next) }
 
   const selectedTenants = props.mode === 'platform'
@@ -93,7 +95,7 @@ export function InviteDialog(props: Props) {
               return <div key={tenant.id} className="flex items-center gap-3">
                 <Checkbox id={`invite-tenant-${tenant.id}`} checked={checked} onCheckedChange={value => setPicked(current => {
                   const next = { ...current }
-                  if (value === true) next[tenant.id] = roles[0]?.name ?? 'agent'
+                  if (value === true) next[tenant.id] = defaultRole || 'agent'
                   else delete next[tenant.id]
                   return next
                 })} />

@@ -12,6 +12,7 @@ import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from '@/c
 import { platformRootLabel } from '@/lib/navigation'
 import { useSession } from '@/lib/session'
 import { useTenantChoices, type TenantChoice } from '@/lib/tenants'
+import { hasUnsaved, setUnsaved } from '@/lib/unsaved'
 
 export function SidebarMark() {
   return <img src="/brand/echopbx-mark.svg" alt="EchoPBX" className="size-8 shrink-0 object-contain brightness-0 invert" />
@@ -27,6 +28,7 @@ export function TenantSwitcher({ callActive }: { callActive: boolean }) {
 
   const switchTo = (id: string) => {
     setOpenMobile(false)
+    setUnsaved(false)
     navigate('/')
     void selectTenant(id)
   }
@@ -54,7 +56,7 @@ export function TenantSwitcher({ callActive }: { callActive: boolean }) {
             <DropdownMenuContent side={isMobile ? 'bottom' : 'right'} align="start" className="min-w-60">
               <DropdownMenuLabel>Tenants</DropdownMenuLabel>
               {choices.map(choice => (
-                <DropdownMenuItem key={choice.id} onSelect={() => { if (choice.id === tenant?.id) return; if (callActive) setPending(choice); else switchTo(choice.id) }}>
+                <DropdownMenuItem key={choice.id} onSelect={() => { if (choice.id === tenant?.id) return; if (callActive || hasUnsaved()) setPending(choice); else switchTo(choice.id) }}>
                   <span className="min-w-0 flex-1 truncate">{choice.name}</span>
                   <span className="font-mono text-xs text-muted-foreground">{choice.number}</span>
                   {choice.id === tenant?.id && <CheckIcon />}
@@ -73,12 +75,12 @@ export function TenantSwitcher({ callActive }: { callActive: boolean }) {
       <AlertDialog open={pending !== null} onOpenChange={open => { if (!open) setPending(null) }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>End the call and switch to {pending?.name}?</AlertDialogTitle>
-            <AlertDialogDescription>Switching tenant disconnects your registered lines, including the current call.</AlertDialogDescription>
+            <AlertDialogTitle>Switch to {pending?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>{callActive ? 'Switching tenant disconnects your registered lines, including the current call.' : 'Your unsaved changes on this page will be lost.'}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Stay</AlertDialogCancel>
-            <AlertDialogAction onClick={() => { if (pending) switchTo(pending.id) }}>End call and switch</AlertDialogAction>
+            <AlertDialogAction onClick={() => { if (pending) switchTo(pending.id) }}>{callActive ? 'End call and switch' : 'Discard and switch'}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

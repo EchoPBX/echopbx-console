@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { DataList } from '@/components/data-list'
+import { PageHeader } from '@/components/page-header'
 import { InviteDialog } from '@/components/invite-dialog'
 import { PendingInvitesTable } from '@/components/pending-invites-table'
 import { TenantNameDialog } from '@/components/tenant-name-dialog'
@@ -31,36 +31,34 @@ export function PlatformTenantPage() {
     <EmptyContent><Button asChild variant="outline"><Link to="/platform/tenants">Back to tenants</Link></Button></EmptyContent>
   </Empty></section>
 
-  return <section className="py-8">
-    <Link to="/platform/tenants" className="text-sm text-muted-foreground hover:underline">Tenants</Link>
-    <div className="mt-3 flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <h1 className="flex items-center gap-3 text-3xl font-semibold tracking-tight">{tenant.name}<Badge variant="secondary" className="font-mono">Tenant {tenant.number}</Badge></h1>
-        <p className="mt-2 text-sm text-muted-foreground">{tenant.members} member{tenant.members === 1 ? '' : 's'} · {tenant.extensions} extension{tenant.extensions === 1 ? '' : 's'}</p>
-      </div>
-      <div className="flex gap-2">
-        <Button variant="outline" onClick={() => setRenaming(true)}>Rename</Button>
-        <Button onClick={() => setInviting(true)} disabled={roles.isPending || !roles.data}>Invite member</Button>
-      </div>
-    </div>
+  return <section className="py-6">
+    <PageHeader
+      title={tenant.name}
+      description={`Tenant ${tenant.number} · ${tenant.members} member${tenant.members === 1 ? '' : 's'} · ${tenant.extensions} extension${tenant.extensions === 1 ? '' : 's'}`}
+      action={<><Button variant="outline" onClick={() => setRenaming(true)}>Rename</Button><Button onClick={() => setInviting(true)} disabled={roles.isPending || !roles.data}>Invite member</Button></>}
+    />
 
     {roles.error && <p role="alert" className="mt-5 text-sm text-fault">{roles.error.message} Inviting is unavailable until it loads.</p>}
 
-    <Card className="mt-7 shadow-none"><CardHeader><CardTitle className="text-base">Members</CardTitle><CardDescription>Accounts with access to this tenant, and their role here.</CardDescription></CardHeader><CardContent>
+    <Card className="mt-6 shadow-none"><CardHeader><CardTitle>Members</CardTitle></CardHeader><CardContent>
       {members.isPending && <div role="status" aria-label="Loading members" className="space-y-3"><Skeleton className="h-9 w-full" /><Skeleton className="h-9 w-full" /></div>}
       {members.error && <div role="alert" className="flex items-center justify-between gap-4 text-sm text-fault"><span>{members.error.message}</span><Button variant="outline" size="sm" onClick={() => void members.refetch()}>Try again</Button></div>}
       {members.data && members.data.length === 0 && <p className="py-6 text-sm text-muted-foreground">No members yet. Invite someone to get started.</p>}
-      {members.data && members.data.length > 0 && <Table>
-        <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Email</TableHead><TableHead>Role</TableHead></TableRow></TableHeader>
-        <TableBody>{members.data.map(member => <TableRow key={member.id}>
-          <TableCell className="font-medium">{member.name}</TableCell>
-          <TableCell className="text-muted-foreground">{member.email}</TableCell>
-          <TableCell className="capitalize text-muted-foreground">{member.role}</TableCell>
-        </TableRow>)}</TableBody>
-      </Table>}
+      {members.data && members.data.length > 0 && <DataList
+        label="Members"
+        rows={members.data}
+        rowKey={member => member.id}
+        columns={[
+          { header: 'Name', cell: member => <span className="font-medium">{member.name}</span> },
+          { header: 'Email', cell: member => <span className="text-muted-foreground">{member.email}</span> },
+          { header: 'Role', cell: member => <span className="capitalize text-muted-foreground">{member.role}</span> },
+        ]}
+        title={member => member.name}
+        details={member => <><span className="break-all">{member.email}</span><span className="capitalize">{member.role}</span></>}
+      />}
     </CardContent></Card>
 
-    <Card className="mt-7 shadow-none"><CardHeader><CardTitle className="text-base">Pending invites</CardTitle><CardDescription>Invites that have not been accepted yet. They expire after 7 days.</CardDescription></CardHeader><CardContent>
+    <Card className="mt-6 shadow-none"><CardHeader><CardTitle>Pending invites</CardTitle></CardHeader><CardContent>
       <PendingInvitesTable tenantId={tenantID} invites={invites.data} loading={invites.isPending} error={invites.error} onRetry={() => void invites.refetch()} />
     </CardContent></Card>
 
