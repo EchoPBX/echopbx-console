@@ -119,6 +119,7 @@ export function UserDetailPage({ userID, viewerIsOwner, currentUserID }: { userI
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [removeOpen, setRemoveOpen] = useState(false)
+  const [pendingUnassign, setPendingUnassign] = useState<ExtensionItem | null>(null)
   const queryClient = useQueryClient()
 
   const load = async () => {
@@ -155,14 +156,25 @@ export function UserDetailPage({ userID, viewerIsOwner, currentUserID }: { userI
     setError('')
     try {
       const response = await gatewayFetch(`/v1/users/${userID}/extensions/${targetExtensionID}`, { method, credentials: 'same-origin' })
-      if (!response.ok) throw new Error(method === 'PUT' ? 'Could not assign this extension.' : 'Could not remove this extension.')
+      if (!response.ok) {
+        // 502 carries the reason to show, e.g. "Asterisk could not be updated, so nothing was changed; try again".
+        const body = (await response.text().catch(() => '')).trim()
+        throw new Error(body && !body.startsWith('<') && body.length <= 300 ? body : method === 'PUT' ? 'Could not assign this extension.' : 'Could not remove this extension.')
+      }
       await load()
       if (method === 'PUT') setExtensionID('')
+      return true
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not update extension assignments.')
+      return false
     } finally {
       setBusy(false)
     }
+  }
+
+  const confirmUnassign = async () => {
+    if (!pendingUnassign) return
+    if (await updateAssignment(pendingUnassign.id, 'DELETE')) setPendingUnassign(null)
   }
 
   const updateRole = async (role: string) => {
@@ -196,9 +208,9 @@ export function UserDetailPage({ userID, viewerIsOwner, currentUserID }: { userI
     {loading ? <p className="text-sm text-muted-foreground">Loading user details…</p> : error && !user ? <p role="alert" className="rounded-lg border border-fault/30 bg-fault/5 p-3 text-sm text-fault">{error}</p> : user && <>
       <PageHeader title={user.name} description={user.email} action={user.id !== currentUserID && <Button variant="outline" className="text-fault" disabled={busy} onClick={() => { setError(''); setRemoveOpen(true) }}>Remove from tenant</Button>} />
       {error && <p role="alert" className="mt-5 rounded-lg border border-fault/30 bg-fault/5 p-3 text-sm text-fault">{error}</p>}
-      <Card className="mt-6 max-w-xl shadow-none"><CardHeader><CardTitle className="text-base">Access role</CardTitle><CardDescription>Choose what this user can see and manage in EchoPBX.</CardDescription></CardHeader><CardContent><Select value={user.role} onValueChange={value=>void updateRole(value)} disabled={busy}><SelectTrigger aria-label="User role"><SelectValue /></SelectTrigger><SelectContent>{availableRoles.map(role=><SelectItem key={role.name} value={role.name}>{role.name}{role.description?` — ${role.description}`:''}</SelectItem>)}</SelectContent></Select></CardContent></Card>
+      <Card className="mt-6 max-w-xl shadow-none"><CardHeader><CardTitle className="text-base">Access role</CardTitle><CardDescription>Choose what this user can see and manage in EchoPBX.</CardDescription></CardHeader><CardContent><Select value={user.role} onValueChange={value=>void updateRole(value)} disabled={busy}><SelectTrigger aria-label="User role"><SelectValue /></SelectTrigger><SelectContent>{availableRoles.map(role=><SelectItem key={role.name} value={role.name}>{role.name}{role.description?` — ${role.description}`:''}</SelectItem>)}</SelectContent></Select><p className="mt-3 text-xs leading-5 text-muted-foreground">A role that can no longer register extensions changes the SIP passwords on this user’s extensions and disconnects their phones.</p></CardContent></Card>
       <Card className="mt-7 shadow-none"><CardHeader><CardTitle className="text-base">Assigned extensions</CardTitle><CardDescription>Choose which internal extensions this user can use in the web phone.</CardDescription></CardHeader><CardContent>
-        <ul className="divide-y divide-border">{assigned.map(extension => <li key={extension.id} className="flex items-center gap-3 py-3"><span className="font-mono text-sm">{extension.number}</span><span className="text-sm text-muted-foreground">{extension.name}</span><Button size="sm" variant="outline" className="ml-auto" disabled={busy} onClick={() => void updateAssignment(extension.id, 'DELETE')}>Remove</Button></li>)}</ul>
+        <ul className="divide-y divide-border">{assigned.map(extension => <li key={extension.id} className="flex items-center gap-3 py-3"><span className="font-mono text-sm">{extension.number}</span><span className="text-sm text-muted-foreground">{extension.name}</span><Button size="sm" variant="outline" className="ml-auto" disabled={busy} onClick={() => { setError(''); setPendingUnassign(extension) }}>Remove</Button></li>)}</ul>
         {!assigned.length && <p className="py-4 text-sm text-muted-foreground">No internal extension is assigned to this user.</p>}
         <div className="mt-4 flex gap-2 border-t border-border pt-4">
           <Select value={extensionID} onValueChange={setExtensionID} disabled={busy}>
@@ -223,7 +235,7 @@ export function UserDetailPage({ userID, viewerIsOwner, currentUserID }: { userI
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Remove {user.name} from this tenant?</AlertDialogTitle>
-          <AlertDialogDescription>Their account is kept, so they can still sign in to other tenants. Their extension assignments and address book in this tenant are removed.</AlertDialogDescription>
+          <AlertDialogDescription>Their account is kept, so they can still sign in to other tenants. Their extension assignments and address book in this tenant are removed. The SIP passwords on their extensions change and their phones disconnect, including other users’ phones on shared extensions. External phones on those extensions need a new password.</AlertDialogDescription>
         </AlertDialogHeader>
         {error && <p role="alert" className="text-sm text-fault">{error}</p>}
         <AlertDialogFooter>
@@ -232,5 +244,6 @@ export function UserDetailPage({ userID, viewerIsOwner, currentUserID }: { userI
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>}
+    {pendingUnassign && <ConfirmDialog open onOpenChange={open => { if (!open) setPendingUnassign(null) }} busy={busy} error={error} title={`Remove extension ${pendingUnassign.number} from ${user?.name ?? 'this user'}?`} description={`The SIP passwords on extension ${pendingUnassign.number} change and its phones disconnect, including other users’ phones assigned to it. External phones on it need a new password. Other users assigned to it must have their web phone fetch its settings again.`} confirmLabel="Remove extension" onConfirm={() => void confirmUnassign()} />}
   </section>
 }

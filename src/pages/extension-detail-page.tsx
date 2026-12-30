@@ -5,13 +5,18 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
+import { SipPasswordDialog } from '@/components/sip-password-dialog'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { PageHeader } from '@/components/page-header'
 import { toast } from 'sonner'
 import { asteriskEndpoint } from '@/lib/endpoints'
+import { hasSoftphone } from '@/lib/extensions'
 import { useSession } from '@/lib/session'
 import { gatewayFetch } from '@/services/gateway'
-import type { ExtensionItem } from '@/types'
+import type { ExtensionItem, SipAccount } from '@/types'
+
+type PhoneSwitch = 'softphoneEnabled' | 'externalSipEnabled'
 
 export function ExtensionDetailRoute() {
   const { extensionID = '' } = useParams()
@@ -26,6 +31,10 @@ export function ExtensionDetailPage({ extensionID }: { extensionID: string }) {
   const [actionError, setActionError] = useState('')
   const [name, setName] = useState('')
   const [confirmOpen, setConfirmOpen] = useState(false)
+  // A switch turned off asks first. The request is sent only from the confirmation.
+  const [pendingSwitch, setPendingSwitch] = useState<PhoneSwitch | null>(null)
+  // Held in component state only, for the open dialog. Not in the query cache or storage.
+  const [sipAccount, setSipAccount] = useState<SipAccount | null>(null)
   const query = useQuery({
     queryKey: ['extensions'],
     queryFn: async () => {
@@ -64,6 +73,41 @@ export function ExtensionDetailPage({ extensionID }: { extensionID: string }) {
       await queryClient.invalidateQueries({ queryKey: ['extensions'] })
     } catch (reason) {
       setActionError(reason instanceof Error ? reason.message : 'Could not save the display name.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const patchExtension = async (body: Partial<Record<PhoneSwitch | 'name', boolean | string>>, failure: string) => {
+    if (!extension) return false
+    const response = await gatewayFetch(`/v1/extensions/${extension.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(body) })
+    if (!response.ok) {
+      // 502: the switches were saved but Asterisk was not updated. Re-fetch so the page shows the saved state and the error.
+      if (response.status === 502) await queryClient.invalidateQueries({ queryKey: ['extensions'] })
+      throw new Error(await failureText(response, failure))
+    }
+    await queryClient.invalidateQueries({ queryKey: ['extensions'] })
+    return true
+  }
+  const setSwitch = async (field: PhoneSwitch, next: boolean) => {
+    setBusy(true); setActionError('')
+    try {
+      await patchExtension({ [field]: next }, 'Could not save this setting.')
+      setPendingSwitch(null)
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : 'Could not save this setting.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const createSipPassword = async () => {
+    if (!extension) return
+    setBusy(true); setActionError('')
+    try {
+      const response = await gatewayFetch(`/v1/extensions/${extension.id}/sip-account`, { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json' } })
+      if (!response.ok) throw new Error(await failureText(response, 'Could not create a SIP password. Try again.'))
+      setSipAccount(await response.json() as SipAccount)
+    } catch (reason) {
+      setActionError(reason instanceof Error ? reason.message : 'Could not create a SIP password. Try again.')
     } finally {
       setBusy(false)
     }
@@ -108,7 +152,34 @@ export function ExtensionDetailPage({ extensionID }: { extensionID: string }) {
             </CardContent>
           </Card>
         </div>
+
+        <Card className="mt-5 shadow-none">
+          <CardHeader><CardTitle className="text-base">Phone access</CardTitle><CardDescription>Choose how phones may use this extension. Changes take effect in Asterisk right away.</CardDescription></CardHeader>
+          <CardContent className="space-y-5 text-sm">
+            <div className="flex items-start gap-4 border-b border-border/70 pb-4">
+              <div className="min-w-0 flex-1">
+                <label htmlFor="softphone-enabled" className="font-medium">Web phone</label>
+                <p className="mt-1 text-muted-foreground">Users assigned to this extension can use it in the EchoPBX web phone. Turning it off closes their open phone connections. Calls in progress are not hung up.</p>
+              </div>
+              <Switch id="softphone-enabled" aria-describedby="softphone-enabled-hint" checked={hasSoftphone(extension)} disabled={busy} onCheckedChange={(checked) => { setActionError(''); if (checked) void setSwitch('softphoneEnabled', true); else setPendingSwitch('softphoneEnabled') }} />
+            </div>
+            <div className="flex items-start gap-4 border-b border-border/70 pb-4">
+              <div className="min-w-0 flex-1">
+                <label htmlFor="external-sip-enabled" className="font-medium">External SIP phone</label>
+                <p className="mt-1 text-muted-foreground">Lets a desk phone or other SIP app register with a SIP password. The password is shown once, when you create it. Turning this off discards the password, so phones using it stop registering.</p>
+              </div>
+              <Switch id="external-sip-enabled" aria-describedby="external-sip-enabled-hint" checked={extension.externalSipEnabled === true} disabled={busy} onCheckedChange={(checked) => { setActionError(''); if (checked) void setSwitch('externalSipEnabled', true); else setPendingSwitch('externalSipEnabled') }} />
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button variant="outline" disabled={busy || extension.externalSipEnabled !== true} onClick={() => { setActionError(''); void createSipPassword() }}>New SIP password</Button>
+              <p id="external-sip-enabled-hint" className="text-xs leading-5 text-muted-foreground">{extension.externalSipEnabled === true ? 'Creating a new password replaces the previous one at once, so phones using the old one stop working until they are updated.' : 'Turn on the external SIP phone above to create a password.'}</p>
+            </div>
+            <p id="softphone-enabled-hint" className="border-t border-border pt-4 text-xs leading-5 text-muted-foreground">Unassigning a user from this extension, removing a user, or changing a role so it no longer allows registering extensions rotates the SIP passwords on this extension and disconnects its phones. Other users assigned to it must have their web phone fetch its settings again.</p>
+          </CardContent>
+        </Card>
       </>}
+    {extension && <SipPasswordDialog account={sipAccount} onClose={() => setSipAccount(null)} />}
+    {extension && <ConfirmDialog open={pendingSwitch !== null} onOpenChange={open => { if (!open) setPendingSwitch(null) }} busy={busy} error={actionError} title={pendingSwitch === 'softphoneEnabled' ? `Turn off the web phone on ${extension.number}?` : `Turn off the external SIP phone on ${extension.number}?`} description={pendingSwitch === 'softphoneEnabled' ? 'Users assigned to this extension lose the web phone on it, and their open phone connections close.' : 'The SIP password for external phones is discarded, so those phones stop registering.'} confirmLabel={pendingSwitch === 'softphoneEnabled' ? 'Turn off web phone' : 'Turn off external SIP'} onConfirm={() => { if (pendingSwitch) void setSwitch(pendingSwitch, false) }} />}
     {extension && <ConfirmDialog open={confirmOpen} onOpenChange={open => { if (!open) setConfirmOpen(false) }} busy={busy} error={actionError} title={`Delete extension ${extension.number}?`} description="It is removed from EchoPBX and from Asterisk, including its dialplan route." confirmLabel="Delete extension" onConfirm={() => void removeExtension()} />}
   </section>
 }

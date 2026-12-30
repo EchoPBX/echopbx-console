@@ -8,6 +8,7 @@ import { ActiveCallBanner } from '@/components/phone/active-call-banner'
 import { playKeypadTone } from '@/components/phone/keypad'
 import { PhonePanel } from '@/components/phone/phone-panel'
 import { Badge } from '@/components/ui/badge'
+import { hasSoftphone } from '@/lib/extensions'
 import { forgetLine, lastLine, rememberLine } from '@/lib/last-line'
 import { startRinging } from '@/lib/ringer'
 import { storeCall, type CallAttempt } from '@/lib/call-log'
@@ -88,7 +89,7 @@ function Console() {
   })
   const assignedExtensions = assignedExtensionsQuery.data ?? []
   const provisionedExtensions = useMemo(
-    () => assignedExtensions.filter(extension => extension.provisioningState !== 'pending' && extension.provisioningState !== 'error'),
+    () => assignedExtensions.filter(extension => extension.provisioningState !== 'pending' && extension.provisioningState !== 'error' && hasSoftphone(extension)),
     [assignedExtensions],
   )
   const registeredExtensions = assignedExtensions.filter(extension => registeredExtensionIDs.includes(extension.id))
