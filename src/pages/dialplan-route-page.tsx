@@ -130,8 +130,7 @@ export function DialplanRoutePage() {
 
   return (
     <section className="py-6">
-      <p className="text-sm font-medium text-connected">Configuration</p>
-      <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-sm text-muted-foreground"><Link to={`/dialplan/${encodeURIComponent(contextName)}`} onClick={back} className="font-mono hover:underline">{contextName}</Link></p>
           <h1 className="mt-1 font-mono text-3xl font-semibold tracking-tight">{extension}</h1>

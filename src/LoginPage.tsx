@@ -1,7 +1,7 @@
 import { LoginForm } from "@/components/login-form"
 import { useEffect, useState } from "react"
 
-export function LoginPage({ onLoginSuccess }: { onLoginSuccess: () => void }) {
+export function LoginPage({ onLoginSuccess }: { onLoginSuccess: () => Promise<void> }) {
   const [provider, setProvider] = useState<'loading'|'keycloak'|'local'|'unavailable'>('loading')
   const loginFailed = new URLSearchParams(window.location.search).get('login') === 'failed'
   useEffect(() => {
@@ -23,7 +23,7 @@ export function LoginPage({ onLoginSuccess }: { onLoginSuccess: () => void }) {
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-connected">EchoPBX</p>
             <h1 className="mt-2 text-2xl font-semibold tracking-tight">Welcome back</h1>
-            <p className="mt-2 text-sm text-muted-foreground">Sign in to your company phone system.</p>
+            <p className="mt-2 text-sm text-muted-foreground">Sign in to your phone system.</p>
           </div>
         </div>
         {loginFailed && <p role="alert" className="mb-4 rounded-lg border border-fault/30 bg-fault/5 p-3 text-center text-sm text-fault">Sign-in failed. Check your account access or contact your administrator.</p>}

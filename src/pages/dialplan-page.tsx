@@ -99,8 +99,7 @@ export function DialplanPage() {
 
   return (
     <section className="flex h-[calc(100svh-7.5rem)] min-h-[640px] flex-col py-6">
-      <p className="text-sm font-medium text-connected">Configuration</p>
-      <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-3xl font-semibold tracking-tight">Dialplan</h1>
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">Each context is a diagram of its extensions. Open an extension to edit the steps a call follows.</p>

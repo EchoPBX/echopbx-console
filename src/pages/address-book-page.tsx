@@ -43,8 +43,7 @@ export function AddressBookPage({ canCall, onCall }: { canCall: boolean; onCall:
     await queryClient.invalidateQueries({ queryKey: ['myContacts'] })
   }
   return <section className="py-8">
-    <p className="text-sm font-medium text-connected">Call desk</p>
-    <h1 className="mt-2 text-3xl font-semibold tracking-tight">Address book</h1>
+    <h1 className="text-3xl font-semibold tracking-tight">Address book</h1>
     <p className="mt-2 max-w-xl text-sm text-muted-foreground">Names and numbers saved on your account. A saved name is shown in your call history.</p>
     <div className="mt-7 grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
       <Card className="shadow-none"><CardHeader><CardTitle className="text-base">Contacts</CardTitle><CardDescription>A saved name is shown wherever that number appears in your call history.</CardDescription></CardHeader><CardContent>

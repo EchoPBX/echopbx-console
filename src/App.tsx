@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router'
 import { AudioLines, LogOut, Phone } from 'lucide-react'
+import { AppBreadcrumb } from '@/components/app-breadcrumb'
 import { AppSidebar } from '@/components/app-sidebar'
 import { ActiveCallBanner } from '@/components/phone/active-call-banner'
 import { playKeypadTone } from '@/components/phone/keypad'
@@ -14,22 +15,41 @@ import { DialplanRoutePage } from '@/pages/dialplan-route-page'
 import { ExtensionDetailRoute } from '@/pages/extension-detail-page'
 import { ExtensionsPage } from '@/pages/extensions-page'
 import { HistoryPage } from '@/pages/history-page'
+import { NoTenantPage } from '@/pages/no-tenant'
 import { RolesPage } from '@/pages/roles-page'
 import { RouteScreen } from '@/pages/route-screen'
+import { SelectTenantPage } from '@/pages/select-tenant-page'
 import { SystemStatePage } from '@/pages/system-state-page'
 import { UserDetailRoute } from '@/pages/user-detail-page'
 import { UsersPage } from '@/pages/users-page'
-import { gatewayFetch } from '@/services/gateway'
+import { gatewayFetch, tenantHeader } from '@/services/gateway'
+import { dropTenantData, landingPath, sessionQuery, tenantSocketURL, useActiveTenantId, useSession } from '@/lib/session'
+import { changeTenant, getActiveTenant, onBeforeTenantChange } from '@/lib/tenant-store'
+import { isPlatformPath } from '@/lib/navigation'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { EchoSoftphone, type CallInfo, type PhoneState, type SoftphoneCredentials } from '@/lib/softphone'
-import type { CallRecordItem, ExtensionItem, LoadState, SessionProfile } from '@/types'
+import type { CallRecordItem, ExtensionItem, LoadState } from '@/types'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
+function PageSkeleton() {
+  return <div role="status" aria-label="Loading" className="mx-auto flex min-h-svh w-full max-w-2xl flex-col gap-4 p-8">
+    <Skeleton className="h-8 w-48" /><Skeleton className="h-4 w-72" /><Skeleton className="h-64 w-full" />
+  </div>
+}
+
+// Keyed by tenant: switching discards every page's state and registered phone.
 function App() {
+  return <Console key={useActiveTenantId() ?? 'none'} />
+}
+
+function Console() {
   const location = useLocation()
+  const session = useSession()
+  const { me, tenant, can, platformAdmin, profile } = session
   const [loadState, setLoadState] = useState<LoadState>('loading')
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null)
   const [number, setNumber] = useState('')
@@ -45,13 +65,10 @@ function App() {
   const [sentTones, setSentTones] = useState('')
   const [dtmfError, setDtmfError] = useState('')
   const softphones = useRef(new Map<string, EchoSoftphone>())
-  const [authenticated, setAuthenticated] = useState<boolean | null>(null)
-  const [userRole, setUserRole] = useState('agent')
-  const [userPermissions, setUserPermissions] = useState<string[]>([])
-  const [profile, setProfile] = useState<SessionProfile>({ id: '', name: '', email: '' })
+  const disposed = useRef(false)
   const assignedExtensionsQuery = useQuery({
     queryKey: ['myExtensions'],
-    enabled: authenticated === true,
+    enabled: tenant !== null,
     queryFn: async () => {
       const response = await gatewayFetch('/v1/me/extensions')
       if (!response.ok) throw new Error('Could not load your assigned extensions.')
@@ -69,14 +86,6 @@ function App() {
   const phoneState = selectedExtension ? phoneStates[selectedExtension.id] ?? 'offline' : 'offline'
   const phoneMessage = selectedExtension ? phoneMessages[selectedExtension.id] ?? '' : ''
   const callState = callExtensionID ? phoneStates[callExtensionID] ?? 'offline' : 'offline'
-
-  useEffect(() => {
-    let active = true
-    gatewayFetch('/v1/auth/me')
-      .then(async (response) => { if (active) { setAuthenticated(response.ok); if (response.ok) { const user = await response.json() as { sub?: string; role?: string; permissions?: string[]; name?: string; email?: string }; setUserRole(user.role ?? 'agent'); setUserPermissions(user.permissions ?? []); setProfile({ id: user.sub ?? '', name: user.name?.trim() || 'Signed-in user', email: user.email?.trim() || '' }) } } })
-      .catch(() => { if (active) setAuthenticated(false) })
-    return () => { active = false }
-  }, [])
 
   useEffect(() => {
     let active = true
@@ -103,20 +112,17 @@ function App() {
     }
   }, [])
 
-  // Role strings are authoritative server data; normalize casing/whitespace
-  // so legacy rows such as `Owner` still receive the expected admin console.
-  const isAdmin = ['owner', 'admin'].includes(userRole.trim().toLowerCase())
-  const canRegisterExtensions = isAdmin || userPermissions.includes('calls.register_extension')
-  const canPlaceCalls = isAdmin || userPermissions.includes('calls.make_call')
-  const canSeeCalls = canPlaceCalls || canRegisterExtensions || userPermissions.includes('calls.history.view')
+  const canRegisterExtensions = can('calls.register_extension')
+  const canPlaceCalls = can('calls.make_call')
+  const canSeeCalls = canPlaceCalls || canRegisterExtensions || can('calls.history.view')
   const queryClient = useQueryClient()
-  const callAttempt = useRef<{ key: string; extensionId: string; direction: CallRecordItem['direction']; remoteNumber: string; startedAt: string; established: boolean } | null>(null)
+  const callAttempt = useRef<{ key: string; extensionId: string; direction: CallRecordItem['direction']; tenantId: string; remoteNumber: string; startedAt: string; established: boolean } | null>(null)
   useEffect(() => {
     if (call && callExtensionID) {
       const remoteNumber = call.direction === 'outgoing' ? call.to : call.from
       const key = `${callExtensionID}:${call.direction}:${remoteNumber}`
       if (!callAttempt.current || callAttempt.current.key !== key) {
-        callAttempt.current = { key, extensionId: callExtensionID, direction: call.direction, remoteNumber, startedAt: new Date().toISOString(), established: false }
+        callAttempt.current = { key, extensionId: callExtensionID, tenantId: tenant?.id ?? '', direction: call.direction, remoteNumber, startedAt: new Date().toISOString(), established: false }
       }
       if (callState === 'in_call') callAttempt.current.established = true
       return
@@ -127,7 +133,7 @@ function App() {
     const disposition = finished.established ? 'answered' : finished.direction === 'incoming' ? 'missed' : 'cancelled'
     void gatewayFetch('/v1/me/calls', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', [tenantHeader]: finished.tenantId },
       body: JSON.stringify({
         extensionId: finished.extensionId,
         direction: finished.direction,
@@ -139,7 +145,7 @@ function App() {
     }).then(response => {
       if (response.ok) void queryClient.invalidateQueries({ queryKey: ['myCalls'] })
     }).catch(() => undefined)
-  }, [call, callExtensionID, callState, queryClient])
+  }, [call, callExtensionID, callState, queryClient, tenant?.id])
   const callNumber = (numberToCall: string) => {
     if (!selectedExtension) return
     setNumber(numberToCall)
@@ -175,7 +181,13 @@ function App() {
         throw new Error(detail || `Phone setup failed (${response.status})`)
       }
       const credentials = await response.json() as SoftphoneCredentials
-      await getSoftphone(extension).register(credentials, extension.number)
+      // The tenant may have changed while we were waiting.
+      const tenantId = tenant?.id
+      const left = () => disposed.current || getActiveTenant() !== tenantId
+      if (!tenantId || left()) return
+      const client = getSoftphone(extension)
+      await client.register({ ...credentials, websocketUrl: tenantSocketURL(credentials.websocketUrl, tenantId) }, extension.number)
+      if (left()) { await client.disconnect(); return }
       setRegisteredExtensionIDs(current => current.includes(extension.id) ? current : [...current, extension.id])
       setSelectedExtensionID(extension.id)
       setPhoneMessages(current => ({ ...current, [extension.id]: `Extension ${extension.number} is registered and ready.` }))
@@ -250,39 +262,70 @@ function App() {
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [pressKey, sendingTones])
+  const disconnectAll = () => {
+    const clients = [...softphones.current.values()]
+    softphones.current.clear()
+    return Promise.allSettled(clients.map(client => client.disconnect()))
+  }
   const signOut = () => {
     // Logout must not be held hostage by a slow SIP unregister/network timeout.
-    for (const client of softphones.current.values()) {
-      try { void client.disconnect().catch(() => undefined) } catch { /* Continue logging out. */ }
-    }
-    softphones.current.clear()
+    void disconnectAll()
+    void changeTenant(null)
     // A top-level same-origin navigation is more reliable across browsers than
     // submitting a dynamically-created form, and lets the Gateway redirect to Keycloak.
     window.location.assign('/v1/auth/logout')
   }
 
-  useEffect(() => () => { for (const client of softphones.current.values()) void client.disconnect() }, [])
+  useEffect(() => {
+    disposed.current = false
+    const unsubscribe = onBeforeTenantChange(disconnectAll)
+    return () => {
+      disposed.current = true
+      unsubscribe()
+      void disconnectAll()
+    }
+  }, [])
 
-  if (location.pathname === '/login') {
-    if (authenticated === null) return <div className="grid min-h-svh place-items-center text-sm text-muted-foreground">Checking your session…</div>
-    if (authenticated) return <Navigate to="/" replace />
-    return <LoginPage onLoginSuccess={() => setAuthenticated(true)} />
+  const onLoginSuccess = async () => {
+    await changeTenant(null)
+    dropTenantData(queryClient)
+    await queryClient.fetchQuery({ ...sessionQuery, staleTime: 0 })
   }
-  if (authenticated === null) return <div className="grid min-h-svh place-items-center text-sm text-muted-foreground">Checking your session…</div>
-  if (!authenticated) return <Navigate to="/login" replace />
 
+  if (session.isPending) return <PageSkeleton />
+  if (location.pathname === '/login') {
+    return me ? <Navigate to={landingPath(me)} replace /> : <LoginPage onLoginSuccess={onLoginSuccess} />
+  }
+  if (session.error) return <div role="alert" className="grid min-h-svh place-content-center justify-items-center gap-4 p-6 text-sm">
+    <p>{session.error.message}</p><Button variant="outline" onClick={session.retry}>Try again</Button>
+  </div>
+  if (!me) return <Navigate to="/login" replace />
+
+  const landing = landingPath(me)
+  if (location.pathname === '/no-tenant') {
+    return landing === '/no-tenant' ? <NoTenantPage onLogout={signOut} /> : <Navigate to={landing} replace />
+  }
+  if (location.pathname === '/select-tenant') {
+    return landing === '/no-tenant' ? <Navigate to={landing} replace /> : <SelectTenantPage onLogout={signOut} />
+  }
+  const platform = isPlatformPath(location.pathname)
+  if (platform && !platformAdmin) return <Navigate to="/" replace />
+  // A single membership is normally inferred by the gateway; if not, offer the choice.
+  if (!platform && !tenant) return <Navigate to={landing === '/' ? '/select-tenant' : landing} replace />
+
+  const allow = (allowed: boolean, page: React.ReactNode) => allowed ? page : <Navigate to="/" replace />
   const canCall = canPlaceCalls && phoneState === 'registered' && !!selectedExtension
 
   return (
     <TooltipProvider>
       <SidebarProvider defaultOpen={true}>
-        <AppSidebar onLogout={signOut} isAdmin={isAdmin} permissions={userPermissions} user={profile} />
+        <AppSidebar onLogout={signOut} callActive={call !== null} />
         <SidebarInset className="min-h-svh bg-background">
       <main className="min-h-svh px-5 pb-8 sm:px-8 lg:px-10">
         <header className="flex h-[68px] items-center justify-between border-b border-border">
-          <div className="flex items-center gap-3 text-sm text-muted-foreground">
+          <div className="flex min-w-0 items-center gap-3 text-sm text-muted-foreground">
             <SidebarTrigger className="md:hidden" aria-label="Open navigation" />
-            <span className="font-medium text-foreground">EchoPBX</span><span>/</span><span>Call desk</span>
+            <AppBreadcrumb tenantName={tenant?.name} />
           </div>
           <div className="flex items-center gap-3">
             <div className="hidden items-center gap-2 text-xs text-muted-foreground sm:flex" aria-live="polite">
@@ -323,19 +366,25 @@ function App() {
 
         <Routes>
           <Route path="/" element={<CallDeskPage loadState={loadState} canSeeCalls={canSeeCalls} canCall={canCall} onCall={callNumber} phoneConnected={phoneState === 'registered' || phoneState === 'in_call'} />} />
-          <Route path="/users" element={userPermissions.includes('users.manage') || isAdmin ? <UsersPage currentUserID={profile.id} /> : <Navigate to="/" replace />} />
-          <Route path="/users/:userID" element={userPermissions.includes('users.manage') || isAdmin ? <UserDetailRoute viewerIsOwner={userRole.trim().toLowerCase() === 'owner'} currentUserID={profile.id} /> : <Navigate to="/" replace />} />
-          <Route path="/extensions" element={userPermissions.includes('extensions.manage') || isAdmin ? <ExtensionsPage /> : <Navigate to="/" replace />} />
-          <Route path="/extensions/:extensionID" element={userPermissions.includes('extensions.manage') || isAdmin ? <ExtensionDetailRoute /> : <Navigate to="/" replace />} />
-          <Route path="/dialplan" element={userPermissions.includes('dialplans.manage') || isAdmin ? <DialplanPage /> : <Navigate to="/" replace />} />
-          <Route path="/dialplan/:context" element={userPermissions.includes('dialplans.manage') || isAdmin ? <DialplanPage /> : <Navigate to="/" replace />} />
-          <Route path="/dialplan/:context/:extension" element={userPermissions.includes('dialplans.manage') || isAdmin ? <DialplanRoutePage /> : <Navigate to="/" replace />} />
-          <Route path="/address-book" element={canPlaceCalls ? <AddressBookPage canCall={canCall} onCall={callNumber} /> : <Navigate to="/" replace />} />
-          <Route path="/history" element={canSeeCalls ? <HistoryPage canCall={canCall} onCall={callNumber} /> : <Navigate to="/" replace />} />
-          <Route path="/settings" element={<RouteScreen path="/settings" />} />
-          <Route path="/settings/roles" element={userPermissions.includes('system.roles.manage') || isAdmin ? <RolesPage /> : <Navigate to="/" replace />} />
-          <Route path="/settings/state" element={userPermissions.includes('system.state.view') || isAdmin ? <SystemStatePage /> : <Navigate to="/" replace />} />
-          <Route path="*" element={<RouteScreen path={location.pathname} />} />
+          <Route path="/users" element={allow(can('users.manage'), <UsersPage currentUserID={profile.id} />)} />
+          <Route path="/users/:userID" element={allow(can('users.manage'), <UserDetailRoute viewerIsOwner={platformAdmin || me.role.trim().toLowerCase() === 'owner'} currentUserID={profile.id} />)} />
+          <Route path="/extensions" element={allow(can('extensions.manage'), <ExtensionsPage key="internal" view="internal" />)} />
+          <Route path="/extensions/:extensionID" element={allow(can('extensions.manage'), <ExtensionDetailRoute />)} />
+          <Route path="/sip-trunks" element={allow(can('trunks.manage'), <ExtensionsPage key="trunks" view="trunks" />)} />
+          <Route path="/dialplan" element={allow(can('dialplans.manage'), <DialplanPage />)} />
+          <Route path="/dialplan/:context" element={allow(can('dialplans.manage'), <DialplanPage />)} />
+          <Route path="/dialplan/:context/:extension" element={allow(can('dialplans.manage'), <DialplanRoutePage />)} />
+          <Route path="/address-book" element={allow(canPlaceCalls, <AddressBookPage canCall={canCall} onCall={callNumber} />)} />
+          <Route path="/history" element={allow(canSeeCalls, <HistoryPage canCall={canCall} onCall={callNumber} />)} />
+          <Route path="/settings/roles" element={allow(can('system.roles.manage'), <RolesPage />)} />
+          <Route path="/settings/state" element={<Navigate to="/platform/system-state" replace />} />
+          {/* Platform pages; the guard above admits platform admins only. */}
+          <Route path="/platform" element={<Navigate to="/platform/tenants" replace />} />
+          <Route path="/platform/tenants" element={<RouteScreen title="Tenants" description="Tenant management is not available yet." />} />
+          <Route path="/platform/tenants/:tenantID" element={<RouteScreen title="Tenant" description="Tenant management is not available yet." />} />
+          <Route path="/platform/users" element={<RouteScreen title="All users" description="Account management is not available yet." />} />
+          <Route path="/platform/system-state" element={<SystemStatePage />} />
+          <Route path="*" element={<RouteScreen />} />
         </Routes>
       </main>
         </SidebarInset>

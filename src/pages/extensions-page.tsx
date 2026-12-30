@@ -6,21 +6,19 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { gatewayFetch } from '@/services/gateway'
 import type { ExtensionItem, SIPTrunkItem } from '@/types'
 
-export function ExtensionsPage(){
+export function ExtensionsPage({ view }: { view: 'internal'|'trunks' }){
   const queryClient = useQueryClient()
-  const [view,setView]=useState<'internal'|'trunks'>('internal')
   const [error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false)
   const [number,setNumber]=useState(''),[extensionName,setExtensionName]=useState('')
   const [editingTrunkID,setEditingTrunkID]=useState('')
   const [trunkName,setTrunkName]=useState(''),[provider,setProvider]=useState<'generic'|'twilio'>('twilio'),[sipDomain,setSipDomain]=useState(''),[outboundProxy,setOutboundProxy]=useState('')
   const [authType,setAuthType]=useState<'ip_acl'|'credentials'>('ip_acl'),[authUsername,setAuthUsername]=useState(''),[password,setPassword]=useState('')
 
-  const extensionsQuery=useQuery({queryKey:['extensions'],queryFn:async()=>{const response=await gatewayFetch('/v1/extensions',{credentials:'same-origin'});if(!response.ok)throw new Error('Could not load extensions.');return response.json() as Promise<ExtensionItem[]>}})
-  const trunksQuery=useQuery({queryKey:['sipTrunks'],queryFn:async()=>{const response=await gatewayFetch('/v1/sip-trunks',{credentials:'same-origin'});if(!response.ok)throw new Error('Could not load SIP trunks.');return response.json() as Promise<SIPTrunkItem[]>}})
+  const extensionsQuery=useQuery({queryKey:['extensions'],enabled:view==='internal',queryFn:async()=>{const response=await gatewayFetch('/v1/extensions',{credentials:'same-origin'});if(!response.ok)throw new Error('Could not load extensions.');return response.json() as Promise<ExtensionItem[]>}})
+  const trunksQuery=useQuery({queryKey:['sipTrunks'],enabled:view==='trunks',queryFn:async()=>{const response=await gatewayFetch('/v1/sip-trunks',{credentials:'same-origin'});if(!response.ok)throw new Error('Could not load SIP trunks.');return response.json() as Promise<SIPTrunkItem[]>}})
   const extensions=extensionsQuery.data??[]
   const trunks=trunksQuery.data??[]
 
@@ -45,7 +43,7 @@ export function ExtensionsPage(){
     catch(e){setError(e instanceof Error?e.message:'Could not provision extension.');await queryClient.invalidateQueries({queryKey:['extensions']})}finally{setBusy(false)}
   }
   const resetTrunkForm=()=>{setEditingTrunkID('');setTrunkName('');setProvider('twilio');setSipDomain('');setOutboundProxy('');setAuthType('ip_acl');setAuthUsername('');setPassword('')}
-  const editTrunk=(trunk:SIPTrunkItem)=>{setView('trunks');setEditingTrunkID(trunk.id);setTrunkName(trunk.name);setProvider(trunk.provider);setSipDomain(trunk.sipDomain);setOutboundProxy(trunk.outboundProxy);setAuthType(trunk.authType);setAuthUsername(trunk.authUsername||'');setPassword('');setNotice('Enter a new password only if you want to rotate the stored SIP credential.')}
+  const editTrunk=(trunk:SIPTrunkItem)=>{setEditingTrunkID(trunk.id);setTrunkName(trunk.name);setProvider(trunk.provider);setSipDomain(trunk.sipDomain);setOutboundProxy(trunk.outboundProxy);setAuthType(trunk.authType);setAuthUsername(trunk.authUsername||'');setPassword('');setNotice('Enter a new password only if you want to rotate the stored SIP credential.')}
   const saveTrunk=async(event:FormEvent<HTMLFormElement>)=>{
     event.preventDefault();setBusy(true);setError('');setNotice('')
     try{
@@ -62,14 +60,9 @@ export function ExtensionsPage(){
   }
 
   return <section className="py-8">
-    <p className="text-sm font-medium text-connected">Configuration</p><h1 className="mt-2 text-3xl font-semibold tracking-tight">Extensions</h1><p className="mt-2 max-w-2xl text-sm text-muted-foreground">Manage internal phone extensions and external SIP connections. SIP trunks connect EchoPBX to a carrier or SIP domain and are not assigned to users.</p>
+    <h1 className="text-3xl font-semibold tracking-tight">{view==='internal'?'Extensions':'SIP trunks'}</h1><p className="mt-2 max-w-2xl text-sm text-muted-foreground">{view==='internal'?'Manage internal phone extensions.':'Connect EchoPBX to a carrier or SIP domain. Trunks are not assigned to users.'}</p>
     {(error||extensionsQuery.error||trunksQuery.error)&&<p role="alert" className="mt-5 rounded-lg border border-fault/30 bg-fault/5 p-3 text-sm text-fault">{error||extensionsQuery.error?.message||trunksQuery.error?.message}</p>}{notice&&<p role="status" className="mt-5 rounded-lg border border-connected/30 bg-connected/5 p-3 text-sm text-connected">{notice}</p>}
-    <Tabs value={view} onValueChange={value=>{setView(value as 'internal'|'trunks');setError('');setNotice('')}}>
-      <TabsList aria-label="Extension configuration">
-        <TabsTrigger value="internal">Internal extensions</TabsTrigger>
-        <TabsTrigger value="trunks">SIP trunks</TabsTrigger>
-      </TabsList>
-      <TabsContent value="internal" className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+    {view==='internal'?<div className="mt-7 grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
       <Card className="shadow-none"><CardHeader><CardTitle className="text-base">Internal extensions</CardTitle><CardDescription>Internal endpoints can be assigned to users after they are provisioned in Asterisk Realtime.</CardDescription></CardHeader><CardContent>
         <div className="overflow-x-auto"><table className="w-full min-w-[640px] text-left text-sm"><thead><tr className="border-b text-xs text-muted-foreground"><th className="pb-3 font-medium">Number</th><th className="pb-3 font-medium">Name</th><th className="pb-3 font-medium">Provisioning</th><th className="pb-3 text-right font-medium">Actions</th></tr></thead><tbody className="divide-y divide-border">{extensions.map(extension=><tr key={extension.id}><td className="py-3 font-mono">{extension.number}</td><td className="py-3">{extension.name}</td><td className="py-3"><Badge variant="outline" className={extension.provisioningState==='active'?'border-connected/30 text-connected':extension.provisioningState==='error'?'border-fault/30 text-fault':'text-muted-foreground'}>{extension.provisioningState||'active'}</Badge></td><td className="py-2 text-right"><div className="inline-flex items-center gap-2">{extension.provisioningState!=='active'&&<Button size="sm" variant="outline" disabled={busy} onClick={()=>void provisionExtension(extension.id)}>Retry provisioning</Button>}<Link className="text-sm font-medium text-connected hover:underline" to={`/extensions/${extension.id}`}>Details</Link><Button size="sm" variant="ghost" className="text-fault" disabled={busy} onClick={()=>void deleteExtension(extension)}>Delete</Button></div></td></tr>)}</tbody></table></div>
         {extensionsQuery.isPending&&<p className="py-6 text-sm text-muted-foreground">Loading extensions…</p>}
@@ -83,8 +76,7 @@ export function ExtensionsPage(){
           <p className="text-xs leading-5 text-muted-foreground">SIP credentials are generated automatically. Extensions stay unavailable to the web phone until Asterisk Realtime provisioning succeeds.</p>
         </form>
       </CardContent></Card>
-      </TabsContent>
-      <TabsContent value="trunks" className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">
+      </div>:<div className="mt-7 grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_420px]">
       <Card className="shadow-none"><CardHeader><CardTitle className="text-base">Carrier SIP domains</CardTitle><CardDescription>Configure Twilio SIP Domains or another SIP provider. Credentials are encrypted and never returned to the browser.</CardDescription></CardHeader><CardContent>
         <div className="overflow-x-auto"><table className="w-full min-w-[640px] text-left text-sm"><thead><tr className="border-b text-xs text-muted-foreground"><th className="pb-3 font-medium">Name</th><th className="pb-3 font-medium">SIP domain</th><th className="pb-3 font-medium">Auth</th><th className="pb-3 font-medium">State</th><th className="pb-3 text-right font-medium">Actions</th></tr></thead><tbody className="divide-y divide-border">{trunks.map(trunk=><tr key={trunk.id}><td className="py-3"><span className="font-medium">{trunk.name}</span><span className="ml-2 text-xs uppercase text-muted-foreground">{trunk.provider}</span></td><td className="py-3 font-mono text-xs">{trunk.sipDomain}</td><td className="py-3 text-muted-foreground">{trunk.authType==='ip_acl'?'IP allowlist':trunk.hasCredentials?'Credentials set':'Credentials missing'}</td><td className="py-3"><Badge variant="outline">{trunk.provisioningState}</Badge></td><td className="py-3 text-right"><Button size="sm" variant="ghost" disabled={busy} onClick={()=>editTrunk(trunk)}>Edit</Button><Button size="sm" variant="ghost" className="text-fault" disabled={busy} onClick={()=>void deleteTrunk(trunk.id)}>Delete</Button></td></tr>)}</tbody></table></div>
         {trunksQuery.isPending&&<p className="py-6 text-sm text-muted-foreground">Loading SIP trunks…</p>}
@@ -102,7 +94,6 @@ export function ExtensionsPage(){
           <p className="text-xs leading-5 text-muted-foreground">A new trunk stays pending until its Asterisk Realtime projection and routing rules are configured.</p>
         </form>
       </CardContent></Card>
-      </TabsContent>
-    </Tabs>
+      </div>}
   </section>
 }

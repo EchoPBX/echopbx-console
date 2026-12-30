@@ -2,6 +2,8 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App'
 import './index.css'
+import { dropTenantData } from '@/lib/session'
+import { subscribeActiveTenant } from '@/lib/tenant-store'
 import { BrowserRouter } from 'react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
@@ -14,6 +16,9 @@ const queryClient = new QueryClient({
     },
   },
 })
+
+// Runs before React renders the next tenant, so nothing of the previous one is read.
+subscribeActiveTenant(() => dropTenantData(queryClient))
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

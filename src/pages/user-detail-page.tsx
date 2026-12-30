@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CallHistory } from '@/components/calls/call-history'
 import { Button } from '@/components/ui/button'
@@ -157,12 +157,10 @@ export function UserDetailPage({ userID, viewerIsOwner, currentUserID }: { userI
   }
 
   return <section className="py-8">
-    <Link to="/users" className="text-sm font-medium text-connected hover:underline">← Users</Link>
     {loading ? <p className="mt-8 text-sm text-muted-foreground">Loading user details…</p> : error && !user ? <p role="alert" className="mt-6 rounded-lg border border-fault/30 bg-fault/5 p-3 text-sm text-fault">{error}</p> : user && <>
       <div className="mt-6 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-sm font-medium text-connected">Configuration / Users</p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight">{user.name}</h1>
+          <h1 className="text-3xl font-semibold tracking-tight">{user.name}</h1>
           <p className="mt-2 text-sm text-muted-foreground">{user.email}</p>
         </div>
         {user.id !== currentUserID && <Button variant="outline" className="text-fault" disabled={busy} onClick={() => void removeUser()}>Delete user</Button>}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -62,15 +62,13 @@ export function ExtensionDetailPage({ extensionID }: { extensionID: string }) {
   }
 
   return <section className="py-8">
-    <Link to="/extensions" className="text-sm font-medium text-connected hover:underline">← Extensions</Link>
     {query.isPending ? <p className="mt-8 text-sm text-muted-foreground">Loading extension details…</p>
       : query.error ? <p role="alert" className="mt-6 rounded-lg border border-fault/30 bg-fault/5 p-3 text-sm text-fault">{query.error.message}</p>
       : !extension ? <p role="status" className="mt-6 rounded-lg border border-border p-4 text-sm text-muted-foreground">This extension was not found or is disabled.</p>
       : <>
         <div className="mt-6 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="text-sm font-medium text-connected">Configuration / Extensions</p>
-            <h1 className="mt-2 text-3xl font-semibold tracking-tight">{extension.number}</h1>
+            <h1 className="text-3xl font-semibold tracking-tight">{extension.number}</h1>
             <p className="mt-2 text-sm text-muted-foreground">{extension.name}</p>
           </div>
           <div className="flex items-center gap-3">
