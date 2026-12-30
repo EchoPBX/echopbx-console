@@ -5,6 +5,8 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { asteriskEndpoint } from '@/lib/endpoints'
+import { useSession } from '@/lib/session'
 import { gatewayFetch } from '@/services/gateway'
 import type { ExtensionItem } from '@/types'
 
@@ -15,6 +17,7 @@ export function ExtensionDetailRoute() {
 
 export function ExtensionDetailPage({ extensionID }: { extensionID: string }) {
   const navigate = useNavigate()
+  const { tenant } = useSession()
   const queryClient = useQueryClient()
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
@@ -91,7 +94,7 @@ export function ExtensionDetailPage({ extensionID }: { extensionID: string }) {
                 </div>
               </form>
               <DetailValue label="Provisioning" value={extension.provisioningState || 'active'} />
-              <DetailValue label="Asterisk endpoint" value={`echopbx_${extension.number}`} mono />
+              <DetailValue label="Asterisk endpoint" value={tenant ? asteriskEndpoint(extension.number, tenant.number) : '—'} mono />
               <DetailValue label="SIP authentication" value="Generated and stored encrypted; password is never shown" />
             </CardContent>
           </Card>

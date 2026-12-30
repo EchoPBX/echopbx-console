@@ -15,7 +15,11 @@ import { DialplanRoutePage } from '@/pages/dialplan-route-page'
 import { ExtensionDetailRoute } from '@/pages/extension-detail-page'
 import { ExtensionsPage } from '@/pages/extensions-page'
 import { HistoryPage } from '@/pages/history-page'
+import { InviteAcceptPage } from '@/pages/invite-accept-page'
 import { NoTenantPage } from '@/pages/no-tenant'
+import { PlatformTenantPage } from '@/pages/platform-tenant-page'
+import { PlatformTenantsPage } from '@/pages/platform-tenants-page'
+import { PlatformUsersPage } from '@/pages/platform-users-page'
 import { RolesPage } from '@/pages/roles-page'
 import { RouteScreen } from '@/pages/route-screen'
 import { SelectTenantPage } from '@/pages/select-tenant-page'
@@ -25,6 +29,7 @@ import { UsersPage } from '@/pages/users-page'
 import { gatewayFetch, tenantHeader } from '@/services/gateway'
 import { dropTenantData, landingPath, sessionQuery, tenantSocketURL, useActiveTenantId, useSession } from '@/lib/session'
 import { changeTenant, getActiveTenant, onBeforeTenantChange } from '@/lib/tenant-store'
+import { pendingInvite } from '@/lib/invites'
 import { isPlatformPath } from '@/lib/navigation'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
@@ -42,8 +47,12 @@ function PageSkeleton() {
 }
 
 // Keyed by tenant: switching discards every page's state and registered phone.
+// The invite page needs no session, so it is answered before the console's sign-in checks.
 function App() {
-  return <Console key={useActiveTenantId() ?? 'none'} />
+  const location = useLocation()
+  const tenantKey = useActiveTenantId() ?? 'none'
+  if (location.pathname.startsWith('/invite/')) return <InviteAcceptPage />
+  return <Console key={tenantKey} />
 }
 
 function Console() {
@@ -293,6 +302,9 @@ function Console() {
   }
 
   if (session.isPending) return <PageSkeleton />
+  // Signed in while accepting an invite: finish that before anything else.
+  const invite = pendingInvite()
+  if (me && invite) return <Navigate to={`/invite/${encodeURIComponent(invite)}`} replace />
   if (location.pathname === '/login') {
     return me ? <Navigate to={landingPath(me)} replace /> : <LoginPage onLoginSuccess={onLoginSuccess} />
   }
@@ -380,9 +392,9 @@ function Console() {
           <Route path="/settings/state" element={<Navigate to="/platform/system-state" replace />} />
           {/* Platform pages; the guard above admits platform admins only. */}
           <Route path="/platform" element={<Navigate to="/platform/tenants" replace />} />
-          <Route path="/platform/tenants" element={<RouteScreen title="Tenants" description="Tenant management is not available yet." />} />
-          <Route path="/platform/tenants/:tenantID" element={<RouteScreen title="Tenant" description="Tenant management is not available yet." />} />
-          <Route path="/platform/users" element={<RouteScreen title="All users" description="Account management is not available yet." />} />
+          <Route path="/platform/tenants" element={<PlatformTenantsPage />} />
+          <Route path="/platform/tenants/:tenantID" element={<PlatformTenantPage />} />
+          <Route path="/platform/users" element={<PlatformUsersPage />} />
           <Route path="/platform/system-state" element={<SystemStatePage />} />
           <Route path="*" element={<RouteScreen />} />
         </Routes>

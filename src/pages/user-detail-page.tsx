@@ -2,10 +2,12 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CallHistory } from '@/components/calls/call-history'
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { apiCall } from '@/lib/api'
 import { gatewayFetch } from '@/services/gateway'
 import type { ContactItem, ExtensionItem, UserItem } from '@/types'
 
@@ -86,6 +88,8 @@ export function UserDetailPage({ userID, viewerIsOwner, currentUserID }: { userI
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [removeOpen, setRemoveOpen] = useState(false)
+  const queryClient = useQueryClient()
 
   const load = async () => {
     setError('')
@@ -144,14 +148,14 @@ export function UserDetailPage({ userID, viewerIsOwner, currentUserID }: { userI
 
   const removeUser = async () => {
     if (!user || user.id === currentUserID) return
-    if (!window.confirm(`Delete ${user.name}? Their sign-in, address book, and call history are removed. Extensions assigned to them stay available.`)) return
     setBusy(true); setError('')
     try {
-      const response = await gatewayFetch(`/v1/users/${user.id}`, { method: 'DELETE', credentials: 'same-origin' })
-      if (!response.ok) throw new Error((await response.text()).trim() || 'Could not delete this user.')
+      await apiCall(`/v1/users/${user.id}`, { method: 'DELETE', failure: 'Could not remove this member.' })
+      setRemoveOpen(false)
+      await queryClient.invalidateQueries({ queryKey: ['tenantUsers'] })
       navigate('/users')
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not delete this user.')
+      setError(reason instanceof Error ? reason.message : 'Could not remove this member.')
       setBusy(false)
     }
   }
@@ -163,7 +167,7 @@ export function UserDetailPage({ userID, viewerIsOwner, currentUserID }: { userI
           <h1 className="text-3xl font-semibold tracking-tight">{user.name}</h1>
           <p className="mt-2 text-sm text-muted-foreground">{user.email}</p>
         </div>
-        {user.id !== currentUserID && <Button variant="outline" className="text-fault" disabled={busy} onClick={() => void removeUser()}>Delete user</Button>}
+        {user.id !== currentUserID && <Button variant="outline" className="text-fault" disabled={busy} onClick={() => { setError(''); setRemoveOpen(true) }}>Remove from tenant</Button>}
       </div>
       {error && <p role="alert" className="mt-5 rounded-lg border border-fault/30 bg-fault/5 p-3 text-sm text-fault">{error}</p>}
       <Card className="mt-6 max-w-xl shadow-none"><CardHeader><CardTitle className="text-base">Access role</CardTitle><CardDescription>Choose what this user can see and manage in EchoPBX.</CardDescription></CardHeader><CardContent><Select value={user.role} onValueChange={value=>void updateRole(value)} disabled={busy}><SelectTrigger aria-label="User role"><SelectValue /></SelectTrigger><SelectContent>{availableRoles.map(role=><SelectItem key={role.name} value={role.name}>{role.name}{role.description?` — ${role.description}`:''}</SelectItem>)}</SelectContent></Select></CardContent></Card>
@@ -189,5 +193,18 @@ export function UserDetailPage({ userID, viewerIsOwner, currentUserID }: { userI
         <Card className="mt-7 shadow-none"><CardHeader><CardTitle className="text-base">Call history</CardTitle><CardDescription>Calls placed and received on this account. A saved name comes from this account’s address book.</CardDescription></CardHeader><CardContent><CallHistory paged readOnly accountID={userID} canCall={false} onCall={() => undefined} /></CardContent></Card>
       </>}
     </>}
+    {user && <AlertDialog open={removeOpen} onOpenChange={open => { if (!open && !busy) setRemoveOpen(false) }}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Remove {user.name} from this tenant?</AlertDialogTitle>
+          <AlertDialogDescription>Their account is kept, so they can still sign in to other tenants. Their extension assignments and address book in this tenant are removed.</AlertDialogDescription>
+        </AlertDialogHeader>
+        {error && <p role="alert" className="text-sm text-fault">{error}</p>}
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+          <AlertDialogAction variant="destructive" disabled={busy} onClick={event => { event.preventDefault(); void removeUser() }}>{busy ? 'Removing…' : 'Remove from tenant'}</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>}
   </section>
 }
