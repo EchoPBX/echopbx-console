@@ -1,17 +1,29 @@
 import { useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { Skeleton } from '@/components/ui/skeleton'
+import { DataList } from '@/components/data-list'
+import { DisabledHint } from '@/components/disabled-hint'
+import { PageHeader } from '@/components/page-header'
+import { RowActions } from '@/components/row-actions'
 import { Input } from '@/components/ui/input'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { gatewayFetch } from '@/services/gateway'
+import { toast } from 'sonner'
 import type { ContactItem } from '@/types'
 
-export function AddressBookPage({ canCall, onCall }: { canCall: boolean; onCall: (number: string) => void }) {
+export function AddressBookPage({ canCall, callBlocked, onCall }: { canCall: boolean; callBlocked: string; onCall: (number: string) => void }) {
   const queryClient = useQueryClient()
+  const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
   const [number, setNumber] = useState('')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [pendingRemove, setPendingRemove] = useState<ContactItem | null>(null)
+  const [removing, setRemoving] = useState(false)
+  const [removeError, setRemoveError] = useState('')
   const contactsQuery = useQuery({
     queryKey: ['myContacts'],
     queryFn: async () => {
@@ -30,6 +42,8 @@ export function AddressBookPage({ canCall, onCall }: { canCall: boolean; onCall:
       if (!response.ok) throw new Error((await response.text()) || 'Could not save contact.')
       setName('')
       setNumber('')
+      setAdding(false)
+      toast.success('Contact saved.')
       await queryClient.invalidateQueries({ queryKey: ['myContacts'] })
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Could not save contact.')
@@ -37,34 +51,57 @@ export function AddressBookPage({ canCall, onCall }: { canCall: boolean; onCall:
       setSaving(false)
     }
   }
-  const remove = async (id: string) => {
-    const response = await gatewayFetch(`/v1/me/contacts/${id}`, { method: 'DELETE', credentials: 'same-origin' })
-    if (!response.ok) { setError('Could not remove contact.'); return }
-    await queryClient.invalidateQueries({ queryKey: ['myContacts'] })
+  const remove = async (contact: ContactItem) => {
+    setRemoving(true)
+    setRemoveError('')
+    try {
+      const response = await gatewayFetch(`/v1/me/contacts/${contact.id}`, { method: 'DELETE', credentials: 'same-origin' })
+      if (!response.ok) throw new Error('Could not remove contact.')
+      setPendingRemove(null)
+      toast.success(`${contact.name} removed.`)
+      await queryClient.invalidateQueries({ queryKey: ['myContacts'] })
+    } catch (failure) {
+      setRemoveError(failure instanceof Error ? failure.message : 'Could not remove contact.')
+    } finally {
+      setRemoving(false)
+    }
   }
-  return <section className="py-8">
-    <p className="text-sm font-medium text-connected">Call desk</p>
-    <h1 className="mt-2 text-3xl font-semibold tracking-tight">Address book</h1>
-    <p className="mt-2 max-w-xl text-sm text-muted-foreground">Names and numbers saved on your account. A saved name is shown in your call history.</p>
-    <div className="mt-7 grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
-      <Card className="shadow-none"><CardHeader><CardTitle className="text-base">Contacts</CardTitle><CardDescription>A saved name is shown wherever that number appears in your call history.</CardDescription></CardHeader><CardContent>
-        {contactsQuery.isPending && <p className="text-sm text-muted-foreground">Loading contacts…</p>}
-        {contactsQuery.error && <p role="alert" className="text-sm text-fault">{contactsQuery.error.message}</p>}
-        {!contactsQuery.isPending && contacts.length === 0 && <p className="text-sm text-muted-foreground">No contacts yet.</p>}
-        {contacts.length > 0 && <ul className="divide-y divide-border">{contacts.map(contact => <li key={contact.id} className="flex flex-wrap items-center gap-3 py-3">
-          <div className="min-w-0 flex-1"><p className="text-sm font-medium">{contact.name}</p><p className="font-mono text-xs text-muted-foreground">{contact.number}</p></div>
-          <Button type="button" size="sm" disabled={!canCall} onClick={() => onCall(contact.number)}>Call</Button>
-          <Button type="button" size="sm" variant="ghost" onClick={() => void remove(contact.id)}>Remove</Button>
-        </li>)}</ul>}
-      </CardContent></Card>
-      <Card className="shadow-none"><CardHeader><CardTitle className="text-base">Add a contact</CardTitle><CardDescription>Saving the same number again updates its name.</CardDescription></CardHeader><CardContent>
-        <form className="space-y-4" onSubmit={event => void save(event)}>
+  return <section className="py-6">
+    <PageHeader title="Address book" description="Saved names replace numbers in your call history." action={<Button onClick={() => { setError(''); setAdding(true) }}>Add contact</Button>} />
+    <Card className="mt-6 shadow-none"><CardContent>
+      {contactsQuery.isPending && <div role="status" aria-label="Loading contacts" className="space-y-3"><Skeleton className="h-9 w-full" /><Skeleton className="h-9 w-full" /></div>}
+      {contactsQuery.error && <p role="alert" className="text-sm text-fault">{contactsQuery.error.message}</p>}
+      {!contactsQuery.isPending && contacts.length === 0 && <p className="py-6 text-sm text-muted-foreground">No contacts yet. Add one, or save a number from your call history.</p>}
+      {contacts.length > 0 && <DataList
+        label="Contacts"
+        rows={contacts}
+        rowKey={contact => contact.id}
+        columns={[
+          { header: 'Name', cell: contact => <span className="font-medium">{contact.name}</span> },
+          { header: 'Number', cell: contact => <span className="font-mono text-xs">{contact.number}</span> },
+        ]}
+        title={contact => contact.name}
+        details={contact => <span className="font-mono">{contact.number}</span>}
+        actions={contact => <div className="inline-flex items-center gap-1">
+          <DisabledHint reason={callBlocked}><Button type="button" size="sm" variant="outline" disabled={!canCall} onClick={() => onCall(contact.number)}>Call</Button></DisabledHint>
+          <RowActions label={contact.name} actions={[{ label: 'Remove', destructive: true, onSelect: () => { setRemoveError(''); setPendingRemove(contact) } }]} />
+        </div>}
+      />}
+    </CardContent></Card>
+    <ConfirmDialog open={pendingRemove !== null} onOpenChange={open => { if (!open) setPendingRemove(null) }} busy={removing} error={removeError} title={`Remove ${pendingRemove?.name ?? 'this contact'}?`} description="The name and number are removed from your address book. Past calls keep their numbers but lose the saved name." confirmLabel="Remove contact" onConfirm={() => { if (pendingRemove) void remove(pendingRemove) }} />
+    <Sheet open={adding} onOpenChange={open => { if (!saving) setAdding(open) }}>
+      <SheetContent className="overflow-y-auto">
+        <SheetHeader className="pr-16">
+          <SheetTitle>Add contact</SheetTitle>
+          <SheetDescription>Saving a number again updates its name.</SheetDescription>
+        </SheetHeader>
+        <form className="space-y-4 px-6 pb-6" onSubmit={event => void save(event)}>
           <div><label htmlFor="address-book-name" className="mb-2 block text-sm font-medium">Name</label><Input id="address-book-name" value={name} onChange={event => setName(event.target.value)} required maxLength={80} /></div>
           <div><label htmlFor="address-book-number" className="mb-2 block text-sm font-medium">Number</label><Input id="address-book-number" value={number} onChange={event => setNumber(event.target.value)} inputMode="tel" required /></div>
           {error && <p role="alert" className="text-sm text-fault">{error}</p>}
           <Button className="w-full" disabled={saving || !name.trim() || !number.trim()}>{saving ? 'Saving…' : 'Save contact'}</Button>
         </form>
-      </CardContent></Card>
-    </div>
+      </SheetContent>
+    </Sheet>
   </section>
 }

@@ -1,0 +1,88 @@
+import { CheckCircle2, Clock, KeyRound, Pencil, Phone, Plus, RefreshCw, Router, Trash2, TriangleAlert } from 'lucide-react'
+import { RowActions } from '@/components/row-actions'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import type { GatewayItem, SIPTrunkItem } from '@/types'
+
+const states = {
+  active: { label: 'Ready', Icon: CheckCircle2, color: 'text-connected' },
+  error: { label: 'Error', Icon: TriangleAlert, color: 'text-fault' },
+  pending: { label: 'Pending', Icon: Clock, color: 'text-muted-foreground' },
+}
+
+/** One PSTN gateway, drawn as its ports: each is a line or a place to add one. */
+export function GatewayPanel({ gateway, lines, busy, onAdd, onEdit, onPassword, onRetry, onDelete, onRename, onRemove }: {
+  gateway: GatewayItem
+  lines: SIPTrunkItem[]
+  busy: boolean
+  onAdd: (port: number) => void
+  onEdit: (line: SIPTrunkItem) => void
+  onPassword: (line: SIPTrunkItem) => void
+  onRetry: (line: SIPTrunkItem) => void
+  onDelete: (line: SIPTrunkItem) => void
+  onRename: () => void
+  onRemove: () => void
+}) {
+  return <section aria-labelledby={`gateway-${gateway.id}`} className="@container rounded-3xl bg-panel-slate p-4 text-white @2xl:p-5">
+    <div className="flex items-center gap-3">
+      <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-2xl bg-white/10 text-signal-amber"><Router className="size-5" /></span>
+      <div className="min-w-0 flex-1">
+        <h2 id={`gateway-${gateway.id}`} className="truncate text-base font-semibold">{gateway.name}</h2>
+        <p className="text-sm text-slate-300">{gateway.model === 'gxw4108' ? 'Grandstream GXW4108' : 'PSTN gateway'} · {lines.length} of {gateway.ports} ports in use</p>
+      </div>
+      <div className="[&_button]:text-white [&_button:hover]:bg-white/10">
+        <RowActions label={gateway.name} actions={[
+          { label: 'Edit', disabled: busy, onSelect: onRename },
+          { label: 'Delete gateway', destructive: true, disabled: busy || lines.length > 0, hint: lines.length > 0 ? 'Delete its lines first.' : undefined, onSelect: onRemove },
+        ]} />
+      </div>
+    </div>
+
+    <ol className="mt-4 grid grid-cols-2 gap-2 @xl:grid-cols-4 @5xl:grid-cols-8">
+      {Array.from({ length: gateway.ports }, (_, index) => index + 1).map(port => {
+        const line = lines.find(item => item.port === port)
+        return <li key={port} className="min-w-0">
+          {line ? <Port line={line} port={port} busy={busy} onEdit={onEdit} onPassword={onPassword} onRetry={onRetry} onDelete={onDelete} />
+            : <button type="button" disabled={busy} onClick={() => onAdd(port)} aria-label={`Add a line on port ${port}`}
+              className="flex h-full min-h-32 w-full flex-col items-center justify-between gap-2 rounded-2xl border border-dashed border-white/25 p-3 text-slate-300 transition-colors hover:border-signal-amber hover:text-white focus-visible:outline-2 focus-visible:outline-signal-amber disabled:opacity-50">
+              <span className="self-start font-mono text-xs">{port}</span>
+              <Plus aria-hidden="true" className="size-5" />
+              <span className="text-xs">Add line</span>
+            </button>}
+        </li>
+      })}
+    </ol>
+  </section>
+}
+
+function Port({ line, port, busy, onEdit, onPassword, onRetry, onDelete }: {
+  line: SIPTrunkItem
+  port: number
+  busy: boolean
+  onEdit: (line: SIPTrunkItem) => void
+  onPassword: (line: SIPTrunkItem) => void
+  onRetry: (line: SIPTrunkItem) => void
+  onDelete: (line: SIPTrunkItem) => void
+}) {
+  const { label, Icon, color } = states[line.provisioningState]
+  return <DropdownMenu modal={false}>
+    <DropdownMenuTrigger asChild>
+      <button type="button" aria-label={`Actions for ${line.name}`} title={`SIP user ${line.authUsername}`}
+        className="flex h-full min-h-32 w-full flex-col gap-1 rounded-2xl bg-card p-3 text-left text-foreground transition-transform hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-signal-amber motion-reduce:transform-none">
+        <span className="flex w-full items-center justify-between">
+          <span className="font-mono text-xs text-muted-foreground">{port}</span>
+          <Phone aria-hidden="true" className="size-4 text-connected" />
+        </span>
+        <span className="line-clamp-2 flex-1 text-sm font-semibold [overflow-wrap:anywhere]">{line.name}</span>
+        <span className="text-xs text-muted-foreground">Rings <span className="font-mono">{line.inboundNumber}</span></span>
+        <span className={`flex items-center gap-1 text-xs font-medium ${color}`}><Icon aria-hidden="true" className="size-3.5" />{label}</span>
+      </button>
+    </DropdownMenuTrigger>
+    <DropdownMenuContent align="start" className="w-auto min-w-48">
+      <DropdownMenuItem disabled={busy} onSelect={() => onEdit(line)}><Pencil />Edit</DropdownMenuItem>
+      <DropdownMenuItem disabled={busy} onSelect={() => onPassword(line)}><KeyRound />New password</DropdownMenuItem>
+      {line.provisioningState !== 'active' && <DropdownMenuItem disabled={busy} onSelect={() => onRetry(line)}><RefreshCw />Retry</DropdownMenuItem>}
+      <DropdownMenuSeparator />
+      <DropdownMenuItem variant="destructive" disabled={busy} onSelect={() => onDelete(line)}><Trash2 />Delete line</DropdownMenuItem>
+    </DropdownMenuContent>
+  </DropdownMenu>
+}

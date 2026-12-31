@@ -1,6 +1,5 @@
 import { ArrowRightIcon } from "lucide-react"
 import { useState, type FormEvent } from "react"
-import { useNavigate } from "react-router"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -11,8 +10,7 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 
-export function LoginForm({ onLoginSuccess }: { onLoginSuccess: () => void }) {
-  const navigate = useNavigate()
+export function LoginForm({ onLoginSuccess }: { onLoginSuccess: () => Promise<void> }) {
   const [error, setError] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -21,8 +19,8 @@ export function LoginForm({ onLoginSuccess }: { onLoginSuccess: () => void }) {
     try {
       const response = await fetch('/v1/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ email: form.get('email'), password: form.get('password') }) })
       if (!response.ok) throw new Error(response.status === 401 ? 'Email or password is incorrect.' : 'Sign-in is unavailable. Try again shortly.')
-      onLoginSuccess()
-      navigate('/', { replace: true })
+      // The console routes to the dashboard or the tenant selection once the account is loaded.
+      await onLoginSuccess()
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to sign in.') }
     finally { setSubmitting(false) }
   }
@@ -32,14 +30,12 @@ export function LoginForm({ onLoginSuccess }: { onLoginSuccess: () => void }) {
         <FieldGroup className="gap-5">
           <Field>
             <FieldLabel htmlFor="login-email">Email</FieldLabel>
-            <Input id="login-email" name="email" type="email" autoComplete="username" placeholder="you@company.com" required />
+            <Input id="login-email" name="email" type="email" autoComplete="username" placeholder="you@example.com" required />
           </Field>
           <Field>
-            <div className="flex items-center justify-between gap-3">
-              <FieldLabel htmlFor="login-password">Password</FieldLabel>
-              <a className="text-xs font-medium text-connected hover:underline" href="#forgot-password">Forgot password?</a>
-            </div>
+            <FieldLabel htmlFor="login-password">Password</FieldLabel>
             <Input id="login-password" name="password" type="password" autoComplete="current-password" placeholder="Enter your password" required />
+            <FieldDescription>Forgot your password? Ask your administrator to reset it.</FieldDescription>
           </Field>
           <Field>
             <Button type="submit" disabled={submitting} className="w-full gap-2">

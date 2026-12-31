@@ -1,11 +1,19 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CallHistory } from '@/components/calls/call-history'
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { apiCall } from '@/lib/api'
+import { removalWarning, roleChangeNeedsConfirmation } from '@/lib/revocation'
+import { ConfirmDialog } from '@/components/confirm-dialog'
+import { DataList } from '@/components/data-list'
+import { PageHeader } from '@/components/page-header'
+import { RowActions } from '@/components/row-actions'
+import { toast } from 'sonner'
 import { gatewayFetch } from '@/services/gateway'
 import type { ContactItem, ExtensionItem, UserItem } from '@/types'
 
@@ -21,6 +29,8 @@ export function AccountAddressBook({ userID }: { userID: string }) {
   const [number, setNumber] = useState('')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [pendingRemove, setPendingRemove] = useState<ContactItem | null>(null)
+  const [removing, setRemoving] = useState(false)
   const contactsQuery = useQuery({
     queryKey: ['userContacts', userID],
     queryFn: async () => {
@@ -52,19 +62,42 @@ export function AccountAddressBook({ userID }: { userID: string }) {
     }
   }
   const remove = async (contact: ContactItem) => {
-    if (!window.confirm(`Remove ${contact.name} from this address book?`)) return
+    setRemoving(true)
     setError('')
-    const response = await gatewayFetch(`/v1/users/${userID}/contacts/${contact.id}`, { method: 'DELETE', credentials: 'same-origin' })
-    if (!response.ok) { setError((await response.text()).trim() || 'Could not remove contact.'); return }
-    if (editing?.id === contact.id) reset()
-    await queryClient.invalidateQueries({ queryKey: ['userContacts', userID] })
+    try {
+      const response = await gatewayFetch(`/v1/users/${userID}/contacts/${contact.id}`, { method: 'DELETE', credentials: 'same-origin' })
+      if (!response.ok) throw new Error((await response.text()).trim() || 'Could not remove contact.')
+      setPendingRemove(null)
+      if (editing?.id === contact.id) reset()
+      toast.success(`${contact.name} removed from this address book.`)
+      await queryClient.invalidateQueries({ queryKey: ['userContacts', userID] })
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not remove contact.')
+    } finally {
+      setRemoving(false)
+    }
   }
   return <Card className="mt-7 shadow-none"><CardHeader><CardTitle className="text-base">Address book</CardTitle><CardDescription>Add, edit, or remove the names and numbers saved on this account.</CardDescription></CardHeader><CardContent className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
     <div>
       {contactsQuery.isPending && <p className="text-sm text-muted-foreground">Loading contacts…</p>}
       {contactsQuery.error && <p role="alert" className="text-sm text-fault">{contactsQuery.error.message}</p>}
       {!contactsQuery.isPending && contacts.length === 0 && <p className="text-sm text-muted-foreground">This account has no contacts yet.</p>}
-      {contacts.length > 0 && <div className="overflow-x-auto"><table className="w-full min-w-[480px] text-left text-sm"><thead><tr className="border-b text-xs text-muted-foreground"><th className="pb-3 font-medium">Name</th><th className="pb-3 font-medium">Number</th><th className="pb-3 text-right font-medium"><span className="sr-only">Actions</span></th></tr></thead><tbody className="divide-y divide-border">{contacts.map(contact => <tr key={contact.id}><td className="py-3 font-medium">{contact.name}</td><td className="py-3 font-mono text-xs">{contact.number}</td><td className="py-3 text-right"><Button type="button" size="sm" variant="ghost" onClick={() => { setEditing(contact); setName(contact.name); setNumber(contact.number); setError('') }}>Edit</Button><Button type="button" size="sm" variant="ghost" className="text-fault" onClick={() => void remove(contact)}>Remove</Button></td></tr>)}</tbody></table></div>}
+      {contacts.length > 0 && <DataList
+        label="Contacts"
+        rows={contacts}
+        rowKey={contact => contact.id}
+        columns={[
+          { header: 'Name', cell: contact => <span className="font-medium">{contact.name}</span> },
+          { header: 'Number', cell: contact => <span className="font-mono text-xs">{contact.number}</span> },
+        ]}
+        title={contact => contact.name}
+        details={contact => <span className="font-mono">{contact.number}</span>}
+        actions={contact => <RowActions label={contact.name} actions={[
+          { label: 'Edit', onSelect: () => { setEditing(contact); setName(contact.name); setNumber(contact.number); setError('') } },
+          { label: 'Remove', destructive: true, onSelect: () => { setError(''); setPendingRemove(contact) } },
+        ]} />}
+      />}
+      <ConfirmDialog open={pendingRemove !== null} onOpenChange={open => { if (!open) setPendingRemove(null) }} busy={removing} error={error} title={`Remove ${pendingRemove?.name ?? 'this contact'}?`} description="They are removed from this account’s address book. Their name stops showing in call history for this account." confirmLabel="Remove contact" onConfirm={() => { if (pendingRemove) void remove(pendingRemove) }} />
     </div>
     <form className="space-y-4 border-t border-border pt-4 xl:border-l xl:border-t-0 xl:pl-6 xl:pt-0" onSubmit={event => void save(event)}>
       <p className="text-sm font-medium">{editing ? 'Edit contact' : 'Add a contact'}</p>
@@ -86,6 +119,10 @@ export function UserDetailPage({ userID, viewerIsOwner, currentUserID }: { userI
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [removeOpen, setRemoveOpen] = useState(false)
+  const [pendingUnassign, setPendingUnassign] = useState<ExtensionItem | null>(null)
+  const [pendingRole, setPendingRole] = useState('')
+  const queryClient = useQueryClient()
 
   const load = async () => {
     setError('')
@@ -121,14 +158,25 @@ export function UserDetailPage({ userID, viewerIsOwner, currentUserID }: { userI
     setError('')
     try {
       const response = await gatewayFetch(`/v1/users/${userID}/extensions/${targetExtensionID}`, { method, credentials: 'same-origin' })
-      if (!response.ok) throw new Error(method === 'PUT' ? 'Could not assign this extension.' : 'Could not remove this extension.')
+      if (!response.ok) {
+        // 502 carries the reason to show, e.g. "Asterisk could not be updated, so nothing was changed; try again".
+        const body = (await response.text().catch(() => '')).trim()
+        throw new Error(body && !body.startsWith('<') && body.length <= 300 ? body : method === 'PUT' ? 'Could not assign this extension.' : 'Could not remove this extension.')
+      }
       await load()
       if (method === 'PUT') setExtensionID('')
+      return true
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not update extension assignments.')
+      return false
     } finally {
       setBusy(false)
     }
+  }
+
+  const confirmUnassign = async () => {
+    if (!pendingUnassign) return
+    if (await updateAssignment(pendingUnassign.id, 'DELETE')) setPendingUnassign(null)
   }
 
   const updateRole = async (role: string) => {
@@ -138,39 +186,40 @@ export function UserDetailPage({ userID, viewerIsOwner, currentUserID }: { userI
       const response = await gatewayFetch(`/v1/users/${userID}/role`, { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role }) })
       if (!response.ok) throw new Error((await response.text()) || 'Could not change this user’s role.')
       setUser({ ...user, role })
+      setPendingRole('')
+      toast.success(`Role changed to ${role}.`)
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not change this user’s role.') }
     finally { setBusy(false) }
   }
 
+  const chooseRole = (role: string) => {
+    setError('')
+    if (user && role !== user.role && roleChangeNeedsConfirmation(role, assigned.length)) setPendingRole(role)
+    else void updateRole(role)
+  }
+
   const removeUser = async () => {
     if (!user || user.id === currentUserID) return
-    if (!window.confirm(`Delete ${user.name}? Their sign-in, address book, and call history are removed. Extensions assigned to them stay available.`)) return
     setBusy(true); setError('')
     try {
-      const response = await gatewayFetch(`/v1/users/${user.id}`, { method: 'DELETE', credentials: 'same-origin' })
-      if (!response.ok) throw new Error((await response.text()).trim() || 'Could not delete this user.')
+      await apiCall(`/v1/users/${user.id}`, { method: 'DELETE', failure: 'Could not remove this member.' })
+      setRemoveOpen(false)
+      await queryClient.invalidateQueries({ queryKey: ['tenantUsers'] })
+      toast.success(`${user.name} removed from this tenant.`)
       navigate('/users')
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not delete this user.')
+      setError(reason instanceof Error ? reason.message : 'Could not remove this member.')
       setBusy(false)
     }
   }
 
-  return <section className="py-8">
-    <Link to="/users" className="text-sm font-medium text-connected hover:underline">← Users</Link>
-    {loading ? <p className="mt-8 text-sm text-muted-foreground">Loading user details…</p> : error && !user ? <p role="alert" className="mt-6 rounded-lg border border-fault/30 bg-fault/5 p-3 text-sm text-fault">{error}</p> : user && <>
-      <div className="mt-6 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-sm font-medium text-connected">Configuration / Users</p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight">{user.name}</h1>
-          <p className="mt-2 text-sm text-muted-foreground">{user.email}</p>
-        </div>
-        {user.id !== currentUserID && <Button variant="outline" className="text-fault" disabled={busy} onClick={() => void removeUser()}>Delete user</Button>}
-      </div>
+  return <section className="py-6">
+    {loading ? <p className="text-sm text-muted-foreground">Loading user details…</p> : error && !user ? <p role="alert" className="rounded-lg border border-fault/30 bg-fault/5 p-3 text-sm text-fault">{error}</p> : user && <>
+      <PageHeader title={user.name} description={user.email} action={user.id !== currentUserID && <Button variant="outline" className="text-fault" disabled={busy} onClick={() => { setError(''); setRemoveOpen(true) }}>Remove from tenant</Button>} />
       {error && <p role="alert" className="mt-5 rounded-lg border border-fault/30 bg-fault/5 p-3 text-sm text-fault">{error}</p>}
-      <Card className="mt-6 max-w-xl shadow-none"><CardHeader><CardTitle className="text-base">Access role</CardTitle><CardDescription>Choose what this user can see and manage in EchoPBX.</CardDescription></CardHeader><CardContent><Select value={user.role} onValueChange={value=>void updateRole(value)} disabled={busy}><SelectTrigger aria-label="User role"><SelectValue /></SelectTrigger><SelectContent>{availableRoles.map(role=><SelectItem key={role.name} value={role.name}>{role.name}{role.description?` — ${role.description}`:''}</SelectItem>)}</SelectContent></Select></CardContent></Card>
+      <Card className="mt-6 max-w-xl shadow-none"><CardHeader><CardTitle className="text-base">Access role</CardTitle><CardDescription>Choose what this user can see and manage in EchoPBX.</CardDescription></CardHeader><CardContent><Select value={user.role} onValueChange={chooseRole} disabled={busy}><SelectTrigger aria-label="User role"><SelectValue /></SelectTrigger><SelectContent>{availableRoles.map(role=><SelectItem key={role.name} value={role.name}>{role.name}{role.description?` — ${role.description}`:''}</SelectItem>)}</SelectContent></Select><p className="mt-3 text-xs leading-5 text-muted-foreground">A role that can no longer register extensions or place calls changes the SIP passwords on this user’s extensions and disconnects their phones.</p></CardContent></Card>
       <Card className="mt-7 shadow-none"><CardHeader><CardTitle className="text-base">Assigned extensions</CardTitle><CardDescription>Choose which internal extensions this user can use in the web phone.</CardDescription></CardHeader><CardContent>
-        <ul className="divide-y divide-border">{assigned.map(extension => <li key={extension.id} className="flex items-center gap-3 py-3"><span className="font-mono text-sm">{extension.number}</span><span className="text-sm text-muted-foreground">{extension.name}</span><Button size="sm" variant="outline" className="ml-auto" disabled={busy} onClick={() => void updateAssignment(extension.id, 'DELETE')}>Remove</Button></li>)}</ul>
+        <ul className="divide-y divide-border">{assigned.map(extension => <li key={extension.id} className="flex items-center gap-3 py-3"><span className="font-mono text-sm">{extension.number}</span><span className="text-sm text-muted-foreground">{extension.name}</span><Button size="sm" variant="outline" className="ml-auto" disabled={busy} onClick={() => { setError(''); setPendingUnassign(extension) }}>Remove</Button></li>)}</ul>
         {!assigned.length && <p className="py-4 text-sm text-muted-foreground">No internal extension is assigned to this user.</p>}
         <div className="mt-4 flex gap-2 border-t border-border pt-4">
           <Select value={extensionID} onValueChange={setExtensionID} disabled={busy}>
@@ -191,5 +240,20 @@ export function UserDetailPage({ userID, viewerIsOwner, currentUserID }: { userI
         <Card className="mt-7 shadow-none"><CardHeader><CardTitle className="text-base">Call history</CardTitle><CardDescription>Calls placed and received on this account. A saved name comes from this account’s address book.</CardDescription></CardHeader><CardContent><CallHistory paged readOnly accountID={userID} canCall={false} onCall={() => undefined} /></CardContent></Card>
       </>}
     </>}
+    {user && <AlertDialog open={removeOpen} onOpenChange={open => { if (!open && !busy) setRemoveOpen(false) }}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Remove {user.name} from this tenant?</AlertDialogTitle>
+          <AlertDialogDescription>Their account is kept, so they can still sign in to other tenants. Their extension assignments and address book in this tenant are removed. {removalWarning}</AlertDialogDescription>
+        </AlertDialogHeader>
+        {error && <p role="alert" className="text-sm text-fault">{error}</p>}
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+          <AlertDialogAction variant="destructive" disabled={busy} onClick={event => { event.preventDefault(); void removeUser() }}>{busy ? 'Removing…' : 'Remove from tenant'}</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>}
+    {pendingRole && <ConfirmDialog open onOpenChange={open => { if (!open) setPendingRole('') }} busy={busy} error={error} title={`Change ${user?.name ?? 'this user'}’s role to ${pendingRole}?`} description="If this role cannot register extensions and place calls, the SIP passwords on their extensions change and the phones on them disconnect, including other users’ phones on shared extensions. External phones on them need a new password." confirmLabel="Change role" onConfirm={() => void updateRole(pendingRole)} />}
+    {pendingUnassign && <ConfirmDialog open onOpenChange={open => { if (!open) setPendingUnassign(null) }} busy={busy} error={error} title={`Remove extension ${pendingUnassign.number} from ${user?.name ?? 'this user'}?`} description={`The SIP passwords on extension ${pendingUnassign.number} change and its phones disconnect, including other users’ phones assigned to it. External phones on it need a new password. Other users assigned to it must have their web phone fetch its settings again.`} confirmLabel="Remove extension" onConfirm={() => void confirmUnassign()} />}
   </section>
 }

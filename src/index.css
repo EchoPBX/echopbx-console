@@ -1,6 +1,5 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "./style.css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/ibm-plex-sans";
 @import "@fontsource/ibm-plex-mono/400.css";
@@ -14,6 +13,7 @@
     --color-control-room: #101c2c;
     --color-panel-slate: #172a40;
     --color-signal-amber: #e6a14a;
+    --color-missed: #a86310;
     --color-connected: #147d67;
     --color-fault: #b84f49;
     --color-sidebar-ring: var(--sidebar-ring);
@@ -68,19 +68,19 @@
     --secondary: #dce4e9;
     --secondary-foreground: #26384d;
     --muted: #e6ecef;
-    --muted-foreground: #758396;
+    --muted-foreground: #526175;
     --accent: #d9e8e4;
     --accent-foreground: #173a35;
     --destructive: #b84f49;
     --border: #dce4e9;
-    --input: #cbd6dd;
+    --input: #7d8f9c;
     --ring: #147d67;
     --chart-1: #147d67;
     --chart-2: #e6a14a;
     --chart-3: #477db3;
     --chart-4: #b84f49;
     --chart-5: #172a40;
-    --radius: 0.75rem;
+    --radius: 0.5rem;
     --sidebar: #101c2c;
     --sidebar-foreground: #eaf0f4;
     --sidebar-primary: #e6a14a;
@@ -137,17 +137,17 @@
     }
 }
 
-.dialplan-flow .react-flow {
+.flow-canvas .react-flow {
   --xy-background-color: transparent;
   background: transparent;
 }
 
-.dialplan-flow .react-flow__attribution {
+.flow-canvas .react-flow__attribution {
   background: transparent;
   color: var(--muted-foreground);
 }
 
-.dialplan-flow .react-flow__controls-button {
+.flow-canvas .react-flow__controls-button {
   background: var(--card);
   border-bottom-color: var(--border);
   fill: var(--foreground);
