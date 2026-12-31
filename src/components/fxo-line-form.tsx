@@ -65,7 +65,8 @@ export function FxoLineForm({ line, gateway, port: initialPort, lines, name, onN
   // A stored number whose route was removed or now jumps elsewhere is not an option.
   const listed = routes.some(route => route.extension === number)
   const stale = picker && dialplan.isSuccess && !!line?.inboundNumber && !routes.some(route => route.extension === line.inboundNumber)
-  const ready = name.trim() !== '' && (picker ? listed : number !== '')
+  // A line may wait for its destination, to be chosen here or in a call flow.
+  const ready = name.trim() !== '' && (!picker || number === '' || listed)
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -105,21 +106,22 @@ export function FxoLineForm({ line, gateway, port: initialPort, lines, name, onN
         </Select>
       </Field>
       <Field>
-        <FieldLabel htmlFor="line-number">Incoming calls ring</FieldLabel>
+        <FieldLabel htmlFor="line-number">Incoming calls go to</FieldLabel>
         {!picker ? <>
-          <Input id="line-number" className="font-mono" value={number} onChange={event => setNumber(event.target.value.replace(/\D/g, '').slice(0, 20))} inputMode="numeric" placeholder="2001" required aria-describedby="line-number-hint" autoComplete="off" />
+          <Input id="line-number" className="font-mono" value={number} onChange={event => setNumber(event.target.value.replace(/\D/g, '').slice(0, 20))} inputMode="numeric" placeholder="2001" aria-describedby="line-number-hint" autoComplete="off" />
           <FieldDescription id="line-number-hint">{canListRoutes ? 'The numbers could not be loaded' : 'Your role cannot list the numbers'}, so type an extension or call flow number. This is checked when you save.</FieldDescription>
           {canListRoutes && <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => void dialplan.refetch()}>Load the numbers again</Button>}
-        </> : dialplan.isPending ? <div role="status" aria-label="Loading numbers"><Skeleton className="h-9 w-full" /></div> : routes.length === 0 ? <>
-          <p id="line-number" className="text-sm text-muted-foreground">No number can be rung yet. Add an extension, or create one in <Link className="text-foreground underline underline-offset-4" to="/call-flows">Call flows</Link>.</p>
-        </> : <>
-          <Select value={listed ? number : ''} onValueChange={setNumber}>
-            <SelectTrigger id="line-number" className="w-full" aria-describedby="line-number-hint"><SelectValue placeholder="Choose a number" /></SelectTrigger>
-            <SelectContent>{routes.map(route => <SelectItem key={route.extension} value={route.extension}>
-              <span className="font-mono">{route.extension}</span>{route.name !== route.extension && <span className="text-muted-foreground">{route.name}</span>}
-            </SelectItem>)}</SelectContent>
+        </> : dialplan.isPending ? <div role="status" aria-label="Loading numbers"><Skeleton className="h-9 w-full" /></div> : <>
+          <Select value={number === '' ? 'none' : listed ? number : ''} onValueChange={value => setNumber(value === 'none' ? '' : value)}>
+            <SelectTrigger id="line-number" className="w-full" aria-describedby="line-number-hint"><SelectValue placeholder="Choose where calls go" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">Nothing yet</SelectItem>
+              {routes.map(route => <SelectItem key={route.extension} value={route.extension}>
+                <span className="font-mono">{route.extension}</span>{route.name !== route.extension && <span className="text-muted-foreground">{route.name}</span>}
+              </SelectItem>)}
+            </SelectContent>
           </Select>
-          <FieldDescription id="line-number-hint">{stale ? `${line?.inboundNumber} can no longer be rung. Choose another number.` : 'A call flow, or an extension.'}</FieldDescription>
+          <FieldDescription id="line-number-hint">{stale ? `${line?.inboundNumber} can no longer be rung. Choose another.` : <>A call flow or an extension. You can also choose this line inside a <Link className="text-foreground underline underline-offset-4" to="/call-flows">call flow</Link>.</>}</FieldDescription>
         </>}
       </Field>
       <div className="flex gap-2">

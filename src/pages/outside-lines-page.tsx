@@ -17,7 +17,9 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/components/ui/item'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
-import { gatewaySetup, isLine } from '@/lib/lines'
+import type { CallFlow } from '@/lib/flows'
+import { gatewaySetup, isLine, lineDestination } from '@/lib/lines'
+import { useSession } from '@/lib/session'
 import { gatewayFetch } from '@/services/gateway'
 import type { GatewayItem, SipAccount, SIPTrunkItem } from '@/types'
 
@@ -38,6 +40,8 @@ export function OutsideLinesPage() {
   const queryClient = useQueryClient()
   const gateways = useQuery({ queryKey: ['gateways'], queryFn: () => load<GatewayItem[]>('/v1/gateways', 'your gateways') })
   const trunks = useQuery({ queryKey: ['sipTrunks'], queryFn: () => load<SIPTrunkItem[]>('/v1/sip-trunks', 'your connections') })
+  const seesFlows = useSession().can('dialplans.manage')
+  const flows = useQuery({ queryKey: ['callFlows'], enabled: seesFlows, queryFn: () => load<CallFlow[]>('/v1/call-flows', 'your call flows') })
   const lines = (trunks.data ?? []).filter(isLine)
   const carriers = (trunks.data ?? []).filter(trunk => !isLine(trunk))
 
@@ -117,7 +121,7 @@ export function OutsideLinesPage() {
       <EmptyContent>{addMenu}</EmptyContent>
     </Empty>}
 
-    {!loading && gateways.data?.map(gateway => <GatewayPanel key={gateway.id} gateway={gateway} lines={lines.filter(line => line.gatewayId === gateway.id)} busy={busy}
+    {!loading && gateways.data?.map(gateway => <GatewayPanel key={gateway.id} gateway={gateway} lines={lines.filter(line => line.gatewayId === gateway.id)} destination={line => lineDestination(line, flows.data ?? [])} busy={busy}
       onAdd={port => open({ kind: 'line', gateway, port, line: null })}
       onEdit={line => open({ kind: 'line', gateway, port: line.port ?? 1, line })}
       onPassword={line => { setError(''); setIsNew(false); setPasswordFor(line) }}

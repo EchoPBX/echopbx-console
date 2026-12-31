@@ -10,9 +10,10 @@ const states = {
 }
 
 /** One PSTN gateway, drawn as its ports: each is a line or a place to add one. */
-export function GatewayPanel({ gateway, lines, busy, onAdd, onEdit, onPassword, onRetry, onDelete, onRename, onRemove }: {
+export function GatewayPanel({ gateway, lines, destination, busy, onAdd, onEdit, onPassword, onRetry, onDelete, onRename, onRemove }: {
   gateway: GatewayItem
   lines: SIPTrunkItem[]
+  destination: (line: SIPTrunkItem) => string
   busy: boolean
   onAdd: (port: number) => void
   onEdit: (line: SIPTrunkItem) => void
@@ -41,7 +42,7 @@ export function GatewayPanel({ gateway, lines, busy, onAdd, onEdit, onPassword, 
       {Array.from({ length: gateway.ports }, (_, index) => index + 1).map(port => {
         const line = lines.find(item => item.port === port)
         return <li key={port} className="min-w-0">
-          {line ? <Port line={line} port={port} busy={busy} onEdit={onEdit} onPassword={onPassword} onRetry={onRetry} onDelete={onDelete} />
+          {line ? <Port line={line} goes={destination(line)} port={port} busy={busy} onEdit={onEdit} onPassword={onPassword} onRetry={onRetry} onDelete={onDelete} />
             : <button type="button" disabled={busy} onClick={() => onAdd(port)} aria-label={`Add a line on port ${port}`}
               className="flex h-full min-h-32 w-full flex-col items-center justify-between gap-2 rounded-2xl border border-dashed border-white/25 p-3 text-slate-300 transition-colors hover:border-signal-amber hover:text-white focus-visible:outline-2 focus-visible:outline-signal-amber disabled:opacity-50">
               <span className="self-start font-mono text-xs">{port}</span>
@@ -54,8 +55,9 @@ export function GatewayPanel({ gateway, lines, busy, onAdd, onEdit, onPassword, 
   </section>
 }
 
-function Port({ line, port, busy, onEdit, onPassword, onRetry, onDelete }: {
+function Port({ line, goes, port, busy, onEdit, onPassword, onRetry, onDelete }: {
   line: SIPTrunkItem
+  goes: string
   port: number
   busy: boolean
   onEdit: (line: SIPTrunkItem) => void
@@ -73,7 +75,7 @@ function Port({ line, port, busy, onEdit, onPassword, onRetry, onDelete }: {
           <Phone aria-hidden="true" className="size-4 text-connected" />
         </span>
         <span className="line-clamp-2 flex-1 text-sm font-semibold [overflow-wrap:anywhere]">{line.name}</span>
-        <span className="text-xs text-muted-foreground">Rings <span className="font-mono">{line.inboundNumber}</span></span>
+        <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{goes}</span>
         <span className={`flex items-center gap-1 text-xs font-medium ${color}`}><Icon aria-hidden="true" className="size-3.5" />{label}</span>
       </button>
     </DropdownMenuTrigger>

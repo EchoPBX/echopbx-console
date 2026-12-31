@@ -21,3 +21,26 @@ export function freePorts(lines: Pick<SIPTrunkItem, 'gatewayId' | 'port'>[], gat
 export const gatewaySetup = (model: GatewayItem['model']) => model === 'gxw4108'
   ? 'On the GXW4108, set the server in Profile 1. Under Channels, on the port for this line, use the username as SIP User ID and Authentication ID, and the password as Authen Password.'
   : 'On your gateway, give the port for this line its own SIP account with these values.'
+
+/** The line saves needed so that exactly the chosen lines reach a flow. `from` is the number it had. */
+export function lineChanges(lines: SIPTrunkItem[], chosen: string[], from: string, to: string): { line: SIPTrunkItem; number: string }[] {
+  return lines.flatMap(line => {
+    const here = from !== '' && line.inboundNumber === from
+    // The gateway moves the lines of a flow whose number changes.
+    if (chosen.includes(line.id)) return here ? [] : [{ line, number: to }]
+    return here ? [{ line, number: '' }] : []
+  })
+}
+
+export function freeNumber(taken: string[]): string {
+  let number = 600
+  while (taken.includes(String(number))) number++
+  return String(number)
+}
+
+/** Where a line's incoming calls go, in words. */
+export function lineDestination(line: SIPTrunkItem, flows: { name: string; number: string }[]): string {
+  if (!line.inboundNumber) return 'No destination yet'
+  const flow = flows.find(item => item.number === line.inboundNumber)
+  return flow ? `Goes to ${flow.name}` : `Rings ${line.inboundNumber}`
+}
