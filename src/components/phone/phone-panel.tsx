@@ -4,7 +4,8 @@ import { PhoneDock } from '@/components/phone/phone-dock'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
-import type { PhoneState } from '@/lib/softphone'
+import { lineStatus } from '@/lib/desk'
+import type { LineState } from '@/lib/softphone'
 import type { ExtensionItem } from '@/types'
 
 type PanelProps = {
@@ -14,7 +15,7 @@ type PanelProps = {
   registeredExtensionIDs: string[]
   selectedExtensionID: string
   onSelectExtension: (id: string) => void
-  phoneStates: Record<string, PhoneState>
+  phoneStates: Record<string, LineState>
   phoneMessages: Record<string, string>
   loading: boolean
   error: string
@@ -36,10 +37,10 @@ export function PhonePanel({ open, onOpenChange, extensions, registeredExtension
     finally { setBusyIDs(current => current.filter(id => id !== extension.id)) }
   }
   return <Sheet open={open} onOpenChange={onOpenChange} modal={false}>
-    <SheetContent className="w-full gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-[390px]" onInteractOutside={event => event.preventDefault()}>
+    <SheetContent data-phone-panel onOpenAutoFocus={event => { if (dock.call) event.preventDefault() }} className="w-full gap-0 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-[390px]" onInteractOutside={event => event.preventDefault()}>
       <SheetHeader className="pr-16">
         <SheetTitle>Phone</SheetTitle>
-        <SheetDescription>Register a line to place and receive calls in this browser.</SheetDescription>
+        <SheetDescription>Connect a line to make and receive calls in this browser.</SheetDescription>
       </SheetHeader>
       <div className="space-y-4 px-4 pb-6">
         {(error || actionError) && <p role="alert" className="rounded-lg border border-fault/30 bg-fault/5 p-3 text-sm text-fault">{actionError || error}</p>}
@@ -49,20 +50,22 @@ export function PhonePanel({ open, onOpenChange, extensions, registeredExtension
           {loading ? <Skeleton className="h-14 w-full" /> : extensions.length ? <ul className="divide-y divide-border rounded-lg border border-border">
             {extensions.map(extension => {
               const state = phoneStates[extension.id] ?? 'offline'
-              const registered = registeredExtensionIDs.includes(extension.id) && !['offline', 'error'].includes(state)
+              const wanted = registeredExtensionIDs.includes(extension.id)
+              const registered = wanted && state === 'registered'
               const busy = busyIDs.includes(extension.id) || ['connecting', 'registering', 'reconnecting'].includes(state)
-              const inUse = registered && registeredExtensionIDs.length > 1 && selectedExtensionID === extension.id
+              const inUse = registered && extensions.length > 1 && selectedExtensionID === extension.id
               return <li key={extension.id} className="flex flex-wrap items-center gap-2 p-3">
                 <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${registered ? 'bg-connected' : state === 'error' ? 'bg-fault' : 'bg-muted-foreground/35'}`} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium">{extension.number} · {extension.name}</span>
-                  <span className="text-xs text-muted-foreground">{registered ? (inUse ? 'Ready, used for new calls' : 'Ready') : state === 'offline' ? 'Not registered' : state === 'error' ? 'Unavailable' : 'Connecting'}</span>
+                  <span className="text-xs text-muted-foreground">{inUse ? 'Ready, used for new calls' : lineStatus(state)}</span>
                   {phoneMessages[extension.id] && state === 'error' && <span className="mt-1 block text-xs text-fault">{phoneMessages[extension.id]}</span>}
                 </span>
-                {registered && registeredExtensionIDs.length > 1 && !inUse && <Button size="sm" variant="ghost" onClick={() => onSelectExtension(extension.id)}>Use</Button>}
+                {registered && extensions.length > 1 && !inUse && <Button size="sm" variant="ghost" onClick={() => onSelectExtension(extension.id)}>Use</Button>}
                 {registered
-                  ? <Button size="sm" variant="outline" disabled={busy || dock.call !== null} onClick={() => void run(extension, () => onUnregister(extension))}>Unregister</Button>
-                  : <Button size="sm" disabled={busy} onClick={() => void run(extension, () => onRegister(extension))}>{busy ? 'Registering…' : 'Register'}</Button>}
+                  ? <Button size="sm" variant="outline" disabled={dock.call !== null} aria-describedby={dock.call ? `line-busy-${extension.id}` : undefined} onClick={() => void run(extension, () => onUnregister(extension))}>Disconnect</Button>
+                  : <Button size="sm" disabled={busy} onClick={() => void run(extension, () => onRegister(extension))}>{busy ? 'Connecting…' : state === 'error' ? 'Reconnect' : 'Connect'}</Button>}
+                {registered && dock.call && <span id={`line-busy-${extension.id}`} className="basis-full text-xs text-muted-foreground">End the call to disconnect.</span>}
               </li>
             })}
           </ul> : <p className="rounded-lg border border-dashed border-border p-4 text-sm leading-6 text-muted-foreground">No extension is ready for your account. Ask an administrator to assign one.</p>}

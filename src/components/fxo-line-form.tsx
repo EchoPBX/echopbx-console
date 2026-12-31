@@ -6,20 +6,24 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { ringableRoutes } from '@/lib/lines'
+import type { CallFlow } from '@/lib/flows'
+import { freePorts, ringableRoutes } from '@/lib/lines'
 import { useSession } from '@/lib/session'
 import { gatewayFetch } from '@/services/gateway'
-import type { DialplanGraph, SIPTrunkItem } from '@/types'
+import type { DialplanGraph, GatewayItem, SIPTrunkItem } from '@/types'
 
 /** What happened to a saved line. `created` is set for a new one. */
 export type LineSaved = { created?: SIPTrunkItem; problem?: string }
 
 /**
- * Adds or edits a GXW4108 line: its name and the number its incoming calls ring.
+ * Adds or edits a PSTN gateway line: its name and the number its incoming calls ring.
  * The gateway generates the SIP user and password, so there is nothing else to enter.
  */
-export function FxoLineForm({ line, name, onNameChange, busy, onBusyChange, onSaved, onCancel }: {
+export function FxoLineForm({ line, gateway, port: initialPort, lines, name, onNameChange, busy, onBusyChange, onSaved, onCancel }: {
   line: SIPTrunkItem | null
+  gateway: GatewayItem
+  port: number
+  lines: SIPTrunkItem[]
   name: string
   onNameChange: (name: string) => void
   busy: boolean
@@ -27,21 +31,36 @@ export function FxoLineForm({ line, name, onNameChange, busy, onBusyChange, onSa
   onSaved: (result: LineSaved) => void | Promise<void>
   onCancel: () => void
 }) {
-  // Listing the dialplan needs its own permission; without it the number is typed.
+  // Listing the numbers needs its own permission; without it the number is typed.
   const canListRoutes = useSession().can('dialplans.manage')
   const [number, setNumber] = useState(line?.inboundNumber ?? '')
   const [error, setError] = useState('')
+  const [port, setPort] = useState(initialPort)
   const dialplan = useQuery({
     queryKey: ['dialplan', 'line-numbers'],
     enabled: canListRoutes,
     staleTime: 0,
     queryFn: async () => {
       const response = await gatewayFetch('/v1/dialplan')
-      if (!response.ok) throw new Error((await response.text()).trim() || 'Could not load the dialplan.')
+      if (!response.ok) throw new Error((await response.text()).trim() || 'Could not load the numbers.')
       return response.json() as Promise<DialplanGraph>
     },
   })
-  const routes = dialplan.data ? ringableRoutes(dialplan.data) : []
+  // A line may also ring a call flow, which has its own number.
+  const flows = useQuery({
+    queryKey: ['callFlows'],
+    enabled: canListRoutes,
+    queryFn: async () => {
+      const response = await gatewayFetch('/v1/call-flows')
+      if (!response.ok) throw new Error('Could not load the call flows.')
+      return response.json() as Promise<CallFlow[]>
+    },
+  })
+  const routes = [
+    // Outside callers cannot reach a flow that dials out.
+    ...(flows.data ?? []).filter(flow => !flow.graph.nodes.some(block => block.type === 'call')).map(flow => ({ extension: flow.number, name: `Call flow: ${flow.name}` })),
+    ...(dialplan.data ? ringableRoutes(dialplan.data) : []),
+  ]
   const picker = canListRoutes && !dialplan.error
   // A stored number whose route was removed or now jumps elsewhere is not an option.
   const listed = routes.some(route => route.extension === number)
@@ -55,7 +74,7 @@ export function FxoLineForm({ line, name, onNameChange, busy, onBusyChange, onSa
       const response = await gatewayFetch(line ? `/v1/sip-trunks/${line.id}` : '/v1/sip-trunks', {
         method: line ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(line ? { name, inboundNumber: number } : { name, provider: 'gxw4108', inboundNumber: number }),
+        body: JSON.stringify(line ? { name, inboundNumber: number, port } : { name, provider: 'pstn', inboundNumber: number, gatewayId: gateway.id, port }),
       })
       if (!response.ok) {
         const message = (await response.text()).trim() || 'Could not save the line.'
@@ -79,13 +98,20 @@ export function FxoLineForm({ line, name, onNameChange, busy, onBusyChange, onSa
         <Input id="line-name" value={name} onChange={event => onNameChange(event.target.value)} placeholder="Main line" required maxLength={100} autoComplete="off" />
       </Field>
       <Field>
+        <FieldLabel htmlFor="line-port">Port on the device</FieldLabel>
+        <Select value={String(port)} onValueChange={value => setPort(Number(value))}>
+          <SelectTrigger id="line-port" className="w-full"><SelectValue /></SelectTrigger>
+          <SelectContent>{freePorts(lines, gateway.id, gateway.ports, line?.port).map(free => <SelectItem key={free} value={String(free)}>Port {free}</SelectItem>)}</SelectContent>
+        </Select>
+      </Field>
+      <Field>
         <FieldLabel htmlFor="line-number">Incoming calls ring</FieldLabel>
         {!picker ? <>
           <Input id="line-number" className="font-mono" value={number} onChange={event => setNumber(event.target.value.replace(/\D/g, '').slice(0, 20))} inputMode="numeric" placeholder="2001" required aria-describedby="line-number-hint" autoComplete="off" />
-          <FieldDescription id="line-number-hint">{canListRoutes ? 'The dialplan could not be loaded' : 'Your role cannot view the dialplan'}, so type the number. It must already have a route in the phone context without a jump to another route. This is checked when you save.</FieldDescription>
+          <FieldDescription id="line-number-hint">{canListRoutes ? 'The numbers could not be loaded' : 'Your role cannot list the numbers'}, so type an extension or call flow number. This is checked when you save.</FieldDescription>
           {canListRoutes && <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => void dialplan.refetch()}>Load the numbers again</Button>}
         </> : dialplan.isPending ? <div role="status" aria-label="Loading numbers"><Skeleton className="h-9 w-full" /></div> : routes.length === 0 ? <>
-          <p id="line-number" className="text-sm text-muted-foreground">No number can be rung yet. Add an extension, or a route without a jump, in the <Link className="text-foreground underline underline-offset-4" to="/dialplan">Dialplan</Link>.</p>
+          <p id="line-number" className="text-sm text-muted-foreground">No number can be rung yet. Add an extension, or create one in <Link className="text-foreground underline underline-offset-4" to="/call-flows">Call flows</Link>.</p>
         </> : <>
           <Select value={listed ? number : ''} onValueChange={setNumber}>
             <SelectTrigger id="line-number" className="w-full" aria-describedby="line-number-hint"><SelectValue placeholder="Choose a number" /></SelectTrigger>
@@ -93,14 +119,14 @@ export function FxoLineForm({ line, name, onNameChange, busy, onBusyChange, onSa
               <span className="font-mono">{route.extension}</span>{route.name !== route.extension && <span className="text-muted-foreground">{route.name}</span>}
             </SelectItem>)}</SelectContent>
           </Select>
-          <FieldDescription id="line-number-hint">{stale ? `${line?.inboundNumber} can no longer be rung. Choose another number.` : 'Numbers with a route in the phone context.'}</FieldDescription>
+          <FieldDescription id="line-number-hint">{stale ? `${line?.inboundNumber} can no longer be rung. Choose another number.` : 'A call flow, or an extension.'}</FieldDescription>
         </>}
       </Field>
       <div className="flex gap-2">
         <Button type="submit" className="flex-1" disabled={busy || !ready}>{busy ? 'Saving…' : line ? 'Save line' : 'Add line'}</Button>
         <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>Cancel</Button>
       </div>
-      <p className="text-xs leading-5 text-muted-foreground">{line ? 'The SIP user and password stay the same.' : 'A SIP user is generated for the line. After adding it, create its password and enter both on the GXW4108.'}</p>
+      <p className="text-xs leading-5 text-muted-foreground">{line ? 'The SIP user and password stay the same.' : 'A SIP user is generated for the line. After adding it, create its password and enter both on the gateway.'}</p>
     </FieldGroup>
   </form>
 }

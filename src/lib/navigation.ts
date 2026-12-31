@@ -8,8 +8,6 @@ export const isPlatformPath = (pathname: string) => pathname === '/platform' || 
 export const isPathActive = (pathname: string, url: string) =>
   url === '/' ? pathname === '/' : pathname === url || pathname.startsWith(`${url}/`)
 
-const decode = (value: string) => { try { return decodeURIComponent(value) } catch { return value } }
-
 function pageCrumbs(pathname: string): Crumb[] {
   const [first = '', second, third] = pathname.split('/').filter(Boolean)
   const nested = (label: string, to: string, child?: string): Crumb[] => child ? [{ label, to }, { label: child }] : [{ label }]
@@ -18,14 +16,10 @@ function pageCrumbs(pathname: string): Crumb[] {
     case 'address-book': return [{ label: 'Address book' }]
     case 'history': return [{ label: 'Call history' }]
     case 'extensions': return nested('Extensions', '/extensions', second && 'Extension')
-    case 'sip-trunks': return [{ label: 'SIP trunks' }]
+    case 'outside-lines': return [{ label: 'Outside lines' }]
     case 'tenant-links': return [{ label: 'Tenant links' }]
     case 'users': return nested('Members', '/users', second && 'Member')
-    case 'dialplan':
-      if (!second) return [{ label: 'Dialplan' }]
-      if (!third) return [{ label: 'Dialplan', to: '/dialplan' }, { label: decode(second) }]
-      // The route editor has its own guarded link back to the context.
-      return [{ label: 'Dialplan' }, { label: decode(second) }, { label: decode(third) }]
+    case 'call-flows': return nested('Call flows', '/call-flows', second && 'Flow')
     case 'settings': return second === 'roles' ? [{ label: 'Roles' }] : [{ label: 'Not found' }]
     case 'platform':
       if (second === 'tenants') return nested('Tenants', '/platform/tenants', third && 'Tenant')
@@ -61,9 +55,9 @@ export function navSections(pathname: string, can: (permission: string) => boole
     ] },
     { label: 'Phone system', items: [
       ...when(can('extensions.manage'), 'Extensions', '/extensions'),
-      ...when(can('trunks.manage'), 'SIP trunks', '/sip-trunks'),
+      ...when(can('trunks.manage'), 'Outside lines', '/outside-lines'),
       ...when(can('extensions.manage'), 'Tenant links', '/tenant-links'),
-      ...when(can('dialplans.manage'), 'Dialplan', '/dialplan'),
+      ...when(can('dialplans.manage'), 'Call flows', '/call-flows'),
     ] },
     { label: 'Organization', items: [
       ...when(can('users.manage'), 'Members', '/users'),

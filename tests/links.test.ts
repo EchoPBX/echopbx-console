@@ -36,9 +36,9 @@ describe('isOwnAdmin', () => {
 describe('tenant links navigation', () => {
   const allowAll = () => true
 
-  test('the item sits in the phone system section after SIP trunks', () => {
+  test('the item sits in the phone system section after outside lines', () => {
     const section = navSections('/', allowAll).find(item => item.label === 'Phone system')
-    expect(section?.items.map(item => item.title)).toEqual(['Extensions', 'SIP trunks', 'Tenant links', 'Dialplan'])
+    expect(section?.items.map(item => item.title)).toEqual(['Extensions', 'Outside lines', 'Tenant links', 'Call flows'])
     expect(section?.items.find(item => item.title === 'Tenant links')?.url).toBe('/tenant-links')
   })
 

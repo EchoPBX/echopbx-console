@@ -1,3 +1,5 @@
+import { dispositionFor } from '@/lib/desk'
+import type { CallOutcome } from '@/lib/softphone'
 import { gatewayFetch, tenantHeader } from '@/services/gateway'
 import type { CallRecordItem } from '@/types'
 
@@ -9,13 +11,14 @@ export type CallAttempt = {
   direction: CallRecordItem['direction']
   remoteNumber: string
   startedAt: string
-  established: boolean
+  outcome: CallOutcome
+  transferredTo?: string
 }
 
 /** Stores a finished call. Resolves true once the gateway has it. */
 export async function storeCall(attempt: CallAttempt): Promise<boolean> {
-  if (!/^\+?[0-9*#]{2,32}$/.test(attempt.remoteNumber)) return false
-  const disposition = attempt.established ? 'answered' : attempt.direction === 'incoming' ? 'missed' : 'cancelled'
+  const disposition = dispositionFor(attempt.direction, attempt.outcome)
+  if (!disposition || !/^(anonymous|\+?[0-9*#]{2,32})$/.test(attempt.remoteNumber)) return false
   try {
     const response = await gatewayFetch('/v1/me/calls', {
       method: 'POST',

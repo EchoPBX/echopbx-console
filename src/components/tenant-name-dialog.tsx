@@ -51,7 +51,7 @@ export function TenantNameDialog({ open, onOpenChange, tenant, onSaved }: {
     <DialogContent className="max-w-md">
       <DialogHeader>
         <DialogTitle>{tenant ? 'Rename tenant' : 'New tenant'}</DialogTitle>
-        <DialogDescription>{tenant ? `Tenant ${tenant.number}. Names are unique across tenants.` : 'A tenant has its own members, roles, extensions, trunks and dialplan.'}</DialogDescription>
+        <DialogDescription>{tenant ? `Tenant ${tenant.number}. Names are unique across tenants.` : 'A tenant has its own members, roles, extensions, outside lines and call flows.'}</DialogDescription>
       </DialogHeader>
       <form className="space-y-5" onSubmit={event => void submit(event)}>
         <FieldGroup>

@@ -1,24 +1,29 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router'
-import { Phone } from 'lucide-react'
+import { Phone, PhoneCall, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { AppBreadcrumb } from '@/components/app-breadcrumb'
 import { AppSidebar } from '@/components/app-sidebar'
 import { ActiveCallBanner } from '@/components/phone/active-call-banner'
 import { playKeypadTone } from '@/components/phone/keypad'
 import { PhonePanel } from '@/components/phone/phone-panel'
+import type { CallControls } from '@/components/phone/transfer-form'
 import { Badge } from '@/components/ui/badge'
 import { hasSoftphone } from '@/lib/extensions'
 import { forgetLine, lastLine, rememberLine } from '@/lib/last-line'
-import { startRinging } from '@/lib/ringer'
+import { soundBlocked, startRingback, startRinging, unlockSound } from '@/lib/ringer'
+import { callLabel, callPeer, lineStatus, partyLabel } from '@/lib/desk'
+import { useContacts } from '@/hooks/use-contacts'
+import { callLength } from '@/components/calls/call-history'
 import { storeCall, type CallAttempt } from '@/lib/call-log'
 import { LoginPage } from '@/LoginPage'
 import { AddressBookPage } from '@/pages/address-book-page'
 import { CallDeskPage } from '@/pages/call-desk-page'
-import { DialplanPage } from '@/pages/dialplan-page'
-import { DialplanRoutePage } from '@/pages/dialplan-route-page'
+import { CallFlowRoute } from '@/pages/call-flow-page'
+import { CallFlowsPage } from '@/pages/call-flows-page'
 import { ExtensionDetailRoute } from '@/pages/extension-detail-page'
 import { ExtensionsPage } from '@/pages/extensions-page'
+import { OutsideLinesPage } from '@/pages/outside-lines-page'
 import { HistoryPage } from '@/pages/history-page'
 import { InviteAcceptPage } from '@/pages/invite-accept-page'
 import { NoTenantPage } from '@/pages/no-tenant'
@@ -42,7 +47,7 @@ import { Button } from '@/components/ui/button'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { Toaster } from '@/components/ui/sonner'
-import { EchoSoftphone, type CallInfo, type PhoneState, type SoftphoneCredentials } from '@/lib/softphone'
+import { EchoSoftphone, normalizeDialNumber, type CallInfo, type CallOutcome, type LineState, type SoftphoneCredentials } from '@/lib/softphone'
 import type { ExtensionItem, LoadState } from '@/types'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -69,7 +74,7 @@ function Console() {
   const [number, setNumber] = useState('')
   const [phoneOpen, setPhoneOpen] = useState(false)
   const [call, setCall] = useState<CallInfo | null>(null)
-  const [phoneStates, setPhoneStates] = useState<Record<string, PhoneState>>({})
+  const [phoneStates, setPhoneStates] = useState<Record<string, LineState>>({})
   const [phoneMessages, setPhoneMessages] = useState<Record<string, string>>({})
   const [muted, setMuted] = useState(false)
   const [registeredExtensionIDs, setRegisteredExtensionIDs] = useState<string[]>([])
@@ -77,7 +82,14 @@ function Console() {
   const [callExtensionID, setCallExtensionID] = useState('')
   const [sentTones, setSentTones] = useState('')
   const [dtmfError, setDtmfError] = useState('')
+  const [ended, setEnded] = useState<{ number: string; title: string; extensionId: string } | null>(null)
+  const [ringingBlocked, setRingingBlocked] = useState(false)
+  const [transferOpen, setTransferOpen] = useState(false)
+  const [degraded, setDegraded] = useState(false)
   const softphones = useRef(new Map<string, EchoSoftphone>())
+  const activeLine = useRef('')
+  const lastOutcome = useRef<CallOutcome | undefined>(undefined)
+  const missedToasts = useRef<(string | number)[]>([])
   const disposed = useRef(false)
   const assignedExtensionsQuery = useQuery({
     queryKey: ['myExtensions'],
@@ -94,11 +106,14 @@ function Console() {
     [assignedExtensions],
   )
   const registeredExtensions = assignedExtensions.filter(extension => registeredExtensionIDs.includes(extension.id))
-  const selectedExtension = registeredExtensions.find(extension => extension.id === selectedExtensionID) ?? registeredExtensions[0]
-  const phoneReady = registeredExtensions.length > 0
-  const phoneState = selectedExtension ? phoneStates[selectedExtension.id] ?? 'offline' : 'offline'
-  const phoneMessage = phoneMessages[callExtensionID || selectedExtension?.id || ''] ?? ''
-  const callState = callExtensionID ? phoneStates[callExtensionID] ?? 'offline' : 'offline'
+  const remembered = tenant ? lastLine(tenant.id, profile.id) : ''
+  // One line speaks for the desk: the one picked, else the one used last time.
+  const deskLine = provisionedExtensions.find(extension => extension.id === selectedExtensionID)
+    ?? provisionedExtensions.find(extension => extension.id === remembered)
+    ?? registeredExtensions[0]
+    ?? provisionedExtensions[0]
+  const deskState: LineState = deskLine ? phoneStates[deskLine.id] ?? 'offline' : 'offline'
+  const phoneMessage = phoneMessages[callExtensionID || deskLine?.id || ''] ?? ''
 
   useEffect(() => {
     let active = true
@@ -106,8 +121,11 @@ function Console() {
       try {
         const response = await gatewayFetch('/v1/status')
         if (!response.ok) throw new Error(`Backend returned ${response.status}`)
-        await response.json()
-        if (active) setLoadState('online')
+        const status = await response.json() as { state?: string }
+        if (active) {
+          setLoadState('online')
+          setDegraded(status.state === 'degraded')
+        }
       } catch {
         if (active) {
           setLoadState('offline')
@@ -126,36 +144,62 @@ function Console() {
   const canPlaceCalls = can('calls.make_call')
   const canSeeCalls = canPlaceCalls || canRegisterExtensions || can('calls.history.view')
   const queryClient = useQueryClient()
-  const declined = useRef(false)
   const callAttempt = useRef<CallAttempt | null>(null)
   const recordCall = (attempt: CallAttempt) => storeCall(attempt).then(stored => {
     if (stored) void queryClient.invalidateQueries({ queryKey: ['myCalls'] })
   })
+  const contactsQuery = useContacts(undefined, tenant !== null && canSeeCalls)
+  const contacts = contactsQuery.data ?? []
+  const callNumberRef = useRef<(number: string) => void>(() => undefined)
+  const dismissMissed = () => { missedToasts.current.splice(0).forEach(id => toast.dismiss(id)) }
+  useEffect(() => { if (location.pathname === '/history') dismissMissed() }, [location.pathname])
   useEffect(() => {
     if (call && callExtensionID) {
-      const remoteNumber = call.direction === 'outgoing' ? call.to : call.from
+      const remoteNumber = callPeer(call)
       const key = `${callExtensionID}:${call.direction}:${remoteNumber}`
       if (!callAttempt.current || callAttempt.current.key !== key) {
-        callAttempt.current = { key, extensionId: callExtensionID, tenantId: tenant?.id ?? '', direction: call.direction, remoteNumber, startedAt: new Date().toISOString(), established: false }
+        callAttempt.current = { key, extensionId: callExtensionID, tenantId: tenant?.id ?? '', direction: call.direction, remoteNumber, startedAt: new Date().toISOString(), outcome: call.direction === 'incoming' ? 'missed' : 'no_answer' }
+        setEnded(null)
       }
-      if (callState === 'in_call') callAttempt.current.established = true
+      if (call.startedAt !== null) {
+        callAttempt.current.outcome = 'answered'
+        callAttempt.current.startedAt = new Date(call.startedAt).toISOString()
+        setNumber('')
+      }
+      callAttempt.current.transferredTo = call.transferredTo
       return
     }
     const finished = callAttempt.current
     callAttempt.current = null
-    if (finished && finished.direction === 'incoming' && !finished.established && !declined.current) {
-      toast.warning(`Missed call from ${finished.remoteNumber}`, { duration: Infinity, closeButton: true })
+    if (!finished) return
+    finished.outcome = lastOutcome.current ?? finished.outcome
+    const who = partyLabel(finished.remoteNumber, contacts)
+    if (finished.direction === 'incoming' && finished.outcome === 'missed') {
+      const callable = finished.remoteNumber !== 'anonymous' && canPlaceCalls
+      missedToasts.current.push(toast.warning(`Missed call from ${who}`, { duration: Infinity, closeButton: true, ...(callable ? { action: { label: 'Call back', onClick: () => callNumberRef.current(finished.remoteNumber) } } : {}) }))
+    } else if (finished.outcome !== 'elsewhere') {
+      const title = finished.transferredTo ? `Transferred ${who} to ${partyLabel(finished.transferredTo, contacts)}`
+        : finished.outcome === 'answered' ? `Call ended · ${callLength(finished.startedAt, new Date().toISOString())} · ${who}`
+        : finished.outcome === 'declined' ? `Call declined · ${who}`
+        : finished.outcome === 'failed' ? `Call failed · ${who}` : `No answer · ${who}`
+      setEnded({ number: finished.remoteNumber, title, extensionId: finished.extensionId })
     }
-    declined.current = false
-    if (finished) void recordCall(finished)
-  }, [call, callExtensionID, callState, queryClient, tenant?.id])
+    void recordCall(finished)
+  }, [call, callExtensionID, queryClient, tenant?.id])
+  // A failed call stays on screen with its reason; the others clear themselves.
+  useEffect(() => {
+    if (!ended || phoneMessages[ended.extensionId]) return
+    const timer = window.setTimeout(() => setEnded(null), 10_000)
+    return () => window.clearTimeout(timer)
+  }, [ended, phoneMessages])
   const callNumber = (numberToCall: string) => {
-    if (!selectedExtension || call) return
-    setNumber(numberToCall)
+    if (!deskLine || call || deskState !== 'registered') return
+    setEnded(null)
     setPhoneOpen(true)
-    void startCall(selectedExtension, numberToCall)
+    void startCall(deskLine, numberToCall)
   }
-  const appendDigit = (digit: string) => setNumber((current) => `${current}${digit}`.slice(0, 32))
+  callNumberRef.current = callNumber
+  const appendDigit = (digit: string) => setNumber((current) => `${/\p{L}/u.test(current) ? '' : current}${digit}`.slice(0, 32))
   const getSoftphone = (extension: ExtensionItem) => {
     let client = softphones.current.get(extension.id)
     if (!client) {
@@ -164,11 +208,15 @@ function Console() {
           setPhoneStates(current => ({ ...current, [extension.id]: state }))
           setPhoneMessages(current => ({ ...current, [extension.id]: message ?? '' }))
         },
-        (activeCall) => {
+        (activeCall, outcome) => {
+          activeLine.current = activeCall ? extension.id : ''
+          lastOutcome.current = outcome
           setCall(activeCall)
           setCallExtensionID(activeCall ? extension.id : '')
           if (!activeCall) setMuted(false)
         },
+        // One call at a time across every line: a second one would hide the first.
+        () => activeLine.current !== '' && activeLine.current !== extension.id,
       )
       softphones.current.set(extension.id, client)
     }
@@ -181,7 +229,7 @@ function Console() {
       const response = await gatewayFetch(`/v1/me/extensions/${extension.id}/softphone`)
       if (!response.ok) {
         const detail = (await response.text()).trim()
-        throw new Error(detail || `Phone setup failed (${response.status})`)
+        throw new Error(detail || `The phone could not be set up. Try again. (code ${response.status})`)
       }
       const credentials = await response.json() as SoftphoneCredentials
       // The tenant may have changed while we were waiting.
@@ -196,7 +244,7 @@ function Console() {
       rememberLine(tenantId, profile.id, extension.id)
     } catch (error) {
       setRegisteredExtensionIDs(current => current.filter(id => id !== extension.id))
-      setPhoneMessages(current => ({ ...current, [extension.id]: error instanceof Error ? error.message : 'Could not register extension' }))
+      setPhoneMessages(current => ({ ...current, [extension.id]: error instanceof Error ? error.message : 'Could not connect the line' }))
       throw error
     }
   }
@@ -215,31 +263,65 @@ function Console() {
     setPhoneMessages(current => ({ ...current, [extension.id]: '' }))
     try {
       if (!registeredExtensionIDs.includes(extension.id) || phoneStates[extension.id] !== 'registered') {
-        throw new Error('Register this extension before placing a call.')
+        throw new Error('Connect your line before calling.')
       }
       await softphones.current.get(extension.id)?.call(destination, extension.number)
     } catch (error) {
       setPhoneMessages(current => ({ ...current, [extension.id]: error instanceof Error ? error.message : 'Could not start call' }))
     }
   }
-  const hangup = () => { if (callState === 'ringing') declined.current = true; void softphones.current.get(callExtensionID)?.hangup().catch((error) => setPhoneMessages(current => ({ ...current, [callExtensionID]: error instanceof Error ? error.message : 'Could not end call' }))) }
-  const answer = () => { void softphones.current.get(callExtensionID)?.answer().catch((error) => setPhoneMessages(current => ({ ...current, [callExtensionID]: error instanceof Error ? error.message : 'Could not answer call' }))) }
-  const toggleMute = () => { const next = !muted; void softphones.current.get(callExtensionID)?.setMuted(next).then(() => setMuted(next)).catch((error) => setPhoneMessages(current => ({ ...current, [callExtensionID]: error instanceof Error ? error.message : 'Could not change microphone' }))) }
+  const reportOnLine = (fallback: string) => (error: unknown) => setPhoneMessages(current => ({ ...current, [callExtensionID]: error instanceof Error ? error.message : fallback }))
+  const hangup = () => { void softphones.current.get(callExtensionID)?.hangup().catch(reportOnLine('Could not end the call')) }
+  const answer = () => { void softphones.current.get(callExtensionID)?.answer().catch(reportOnLine('Could not answer the call')) }
+  const enableSound = () => { void softphones.current.get(callExtensionID)?.enableSound().catch(reportOnLine('The sound is still blocked. Check the browser settings for this site.')) }
+  const toggleMute = () => { const next = !muted; void softphones.current.get(callExtensionID)?.setMuted(next).then(() => setMuted(next)).catch(reportOnLine('Could not change the microphone')) }
+  const toggleHold = () => {
+    if (!call || call.phase !== 'active') return
+    setPhoneMessages(current => ({ ...current, [callExtensionID]: '' }))
+    void softphones.current.get(callExtensionID)?.setHeld(!call.held).catch(reportOnLine('Could not change the hold'))
+  }
+  const transfer = (destination: string) => {
+    if (!call) return
+    const own = assignedExtensions.find(extension => extension.id === callExtensionID)?.number
+    const refusal = destination === own ? 'That is your own extension.' : destination === callPeer(call) ? 'That is the person you are talking to.' : ''
+    setPhoneMessages(current => ({ ...current, [callExtensionID]: refusal }))
+    if (!refusal) void softphones.current.get(callExtensionID)?.transfer(destination).catch(reportOnLine('Could not transfer the call'))
+  }
+  const controls: CallControls = { canTransfer: canPlaceCalls, onToggleHold: toggleHold, transferOpen, setTransferOpen, onTransfer: transfer, contacts }
+  useEffect(() => { if (!call) setTransferOpen(false) }, [call])
   const sendDTMF = (tone: string) => softphones.current.get(callExtensionID)?.sendDTMF(tone) ?? Promise.reject(new Error('No active phone line'))
-  const sendingTones = Boolean(call) && callState === 'in_call'
-  const ringingFrom = call && callState === 'ringing' ? call.from : ''
+  const sendingTones = call?.phase === 'active'
+  const incoming = call?.phase === 'incoming'
+  const party = call ? partyLabel(callPeer(call), contacts) : ''
+  const ringingFrom = incoming ? party : ''
+  const ringingOut = call?.phase === 'ringing'
+  useEffect(() => ringingOut ? startRingback() : undefined, [ringingOut])
   useEffect(() => {
-    if (!ringingFrom) return
-    const stop = startRinging()
+    if (!incoming) return
+    return startRinging()
+  }, [incoming])
+  useEffect(() => {
+    if (!ringingFrom || typeof Notification === 'undefined' || Notification.permission !== 'granted' || !document.hidden) return
     let notification: Notification | undefined
-    if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && document.hidden) {
-      try {
-        notification = new Notification('Incoming call', { body: ringingFrom, tag: 'echopbx-call' })
-        notification.onclick = () => { window.focus(); notification?.close() }
-      } catch { /* some browsers only allow notifications from a service worker */ }
-    }
-    return () => { stop(); notification?.close() }
+    try {
+      notification = new Notification('Incoming call', { body: ringingFrom, tag: 'echopbx-call' })
+      notification.onclick = () => { window.focus(); notification?.close() }
+    } catch { /* some browsers only allow notifications from a service worker */ }
+    return () => notification?.close()
   }, [ringingFrom])
+  // Closing or reloading the page drops the call, so the browser asks first.
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => { if (activeLine.current && !signingOut.current) event.preventDefault() }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [])
+  useEffect(() => {
+    if (deskState !== 'registered') return
+    const check = () => setRingingBlocked(soundBlocked())
+    check()
+    const timer = window.setInterval(check, 1000)
+    return () => window.clearInterval(timer)
+  }, [deskState])
   // Register the line used last time, so calls arrive again after a reload.
   const restored = useRef(false)
   useEffect(() => {
@@ -254,6 +336,7 @@ function Console() {
       appendDigit(digit)
       return
     }
+    if (call?.held) return
     setDtmfError('')
     setSentTones(current => `${current}${digit}`.slice(-16))
     playKeypadTone(digit)
@@ -267,15 +350,36 @@ function Console() {
     setSentTones('')
     setDtmfError('')
   }, [sendingTones])
-  // Digits reach the phone only while it is open.
   useEffect(() => {
-    if (!phoneOpen) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.repeat) return
-      const target = event.target
-      if (target instanceof HTMLElement) {
-        const tag = target.tagName
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) return
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.repeat) return
+      const target = event.target instanceof HTMLElement ? event.target : null
+      // A dialog or menu in front of the page keeps its own keys.
+      if (document.querySelector('[role="alertdialog"], [role="menu"], [role="dialog"]:not([data-phone-panel])')) return
+      if (event.altKey) {
+        if (!event.shiftKey || !call) return
+        if (event.code === 'KeyA' && incoming) answer()
+        else if (event.code === 'KeyH') hangup()
+        else if (event.code === 'KeyM' && sendingTones) toggleMute()
+        else if (event.code === 'KeyP' && sendingTones && canPlaceCalls) toggleHold()
+        else if (event.code === 'KeyT' && sendingTones && canPlaceCalls) setTransferOpen(true)
+        else return
+        event.preventDefault()
+        return
+      }
+      const tag = target?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return
+      if (event.key === '/') {
+        const dialer = document.getElementById(phoneOpen ? 'dial-number' : 'desk-number')
+        if (dialer) { event.preventDefault(); dialer.focus() }
+        return
+      }
+      // Digits reach the phone only while it is open.
+      if (!phoneOpen) return
+      if (event.key === 'Enter' && !call && tag !== 'BUTTON' && tag !== 'A' && tag !== 'SUMMARY') {
+        const destination = normalizeDialNumber(number)
+        if (destination) { event.preventDefault(); callNumber(destination) }
+        return
       }
       if (event.key === 'Backspace') {
         if (sendingTones) return
@@ -289,7 +393,7 @@ function Console() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [phoneOpen, pressKey, sendingTones])
+  })
   const disconnectAll = () => {
     const clients = [...softphones.current.values()]
     softphones.current.clear()
@@ -358,16 +462,23 @@ function Console() {
   if (!platform && !tenant) return <Navigate to={landing === '/' ? '/select-tenant' : landing} replace />
 
   const allow = (allowed: boolean, page: React.ReactNode) => allowed ? page : <Navigate to="/" replace />
-  const canCall = canPlaceCalls && !call && phoneState === 'registered' && !!selectedExtension
-  const callBlocked = canCall ? '' : !canPlaceCalls ? 'Your role cannot place calls' : call ? 'Finish the current call first' : 'Register a line to call'
-  const lineState = call ? 'In call' : phoneReady ? 'Ready' : 'Not registered'
+  const canCall = canPlaceCalls && !call && deskState === 'registered'
+  const callBlocked = canCall ? '' : !canPlaceCalls ? 'Your role cannot place calls' : call ? 'Finish the current call first'
+    : !canRegisterExtensions ? 'Your role cannot connect the web phone' : !deskLine ? 'No line is ready for you' : 'Connect your line to call'
+  const status = lineStatus(deskState)
+  const lineState = call ? callLabel(call) : status
+  const tone = call ? (incoming ? 'ringing' : 'busy') : deskState === 'registered' ? 'ready' : deskState === 'error' || deskState === 'reconnecting' ? 'down' : 'idle'
+  const dot = { ready: 'bg-connected', busy: 'bg-connected', ringing: 'bg-signal-amber', down: 'bg-fault', idle: 'bg-muted-foreground/40' }[tone]
+  const noLine = deskLine ? '' : assignedExtensionsQuery.isPending ? 'loading' : assignedExtensionsQuery.error ? 'failed'
+    : assignedExtensions.length === 0 ? 'unassigned' : assignedExtensions.some(hasSoftphone) ? 'pending' : 'no-web-phone'
+  const bannerMessage = dtmfError || (callExtensionID ? phoneMessages[callExtensionID] ?? '' : '')
 
   return (
     <TooltipProvider>
       <SidebarProvider defaultOpen={true}>
         <AppSidebar onLogout={signOut} callActive={call !== null} />
         {/* Room for the docked phone, so it covers nothing on wide screens. */}
-        <SidebarInset className={`min-h-svh min-w-0 bg-background ${phoneOpen && canRegisterExtensions ? 'lg:pr-[390px]' : ''}`}>
+        <SidebarInset className={`min-h-svh min-w-0 bg-background ${phoneOpen && canRegisterExtensions ? 'xl:pr-[390px]' : ''}`}>
       <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:shadow-md">Skip to content</a>
       <div className="min-h-svh px-5 pb-8 sm:px-8 lg:px-10">
         <header className="flex h-[68px] items-center justify-between border-b border-border">
@@ -376,16 +487,16 @@ function Console() {
             <AppBreadcrumb tenantName={tenant?.name} alert={ringingFrom ? `Incoming call from ${ringingFrom}` : ''} />
           </div>
           <div className="flex items-center gap-3">
-            {loadState === 'offline' && <Badge role="status" variant="destructive">System unavailable</Badge>}
+            {loadState === 'offline' && <Badge role="status" variant="destructive" className="h-auto whitespace-normal">Server unreachable. Calls may not be saved.</Badge>}
             {canRegisterExtensions && <Button variant="outline" size="sm" className="gap-2" aria-label={`Phone: ${lineState}`} aria-expanded={phoneOpen} onClick={() => setPhoneOpen(open => !open)}>
-              <Phone /><span>Phone</span><span aria-hidden="true" className={`size-2 rounded-full ${call ? 'bg-signal-amber' : phoneReady ? 'bg-connected' : 'bg-muted-foreground/40'}`} />
+              <Phone /><span>Phone</span><span aria-hidden="true" className={`size-2 rounded-full ${dot}`} />
             </Button>}
             {canRegisterExtensions && <PhonePanel
               open={phoneOpen}
               onOpenChange={setPhoneOpen}
               extensions={provisionedExtensions}
               registeredExtensionIDs={registeredExtensionIDs}
-              selectedExtensionID={selectedExtension?.id ?? ''}
+              selectedExtensionID={deskLine?.id ?? ''}
               onSelectExtension={setSelectedExtensionID}
               phoneStates={phoneStates}
               phoneMessages={phoneMessages}
@@ -393,26 +504,57 @@ function Console() {
               error={assignedExtensionsQuery.error?.message ?? ''}
               onRegister={connectExtension}
               onUnregister={disconnectExtension}
-              dock={{ number, setNumber, sentTones, onPressKey: pressKey, call, callState, muted, message: dtmfError || phoneMessage, canDial: canCall, onCall: callNumber, onAnswer: answer, onHangup: hangup, onToggleMute: toggleMute }}
+              dock={{ number, setNumber, sentTones, onPressKey: pressKey, call, party, muted, message: dtmfError || phoneMessage, canDial: canCall, dialBlocked: callBlocked, controls, onEnableSound: enableSound, onCall: callNumber, onAnswer: answer, onHangup: hangup, onToggleMute: toggleMute }}
             />}
           </div>
         </header>
 
         <div id="main-content" tabIndex={-1} className="outline-none">
-        {call && <ActiveCallBanner call={call} state={callState} muted={muted} message={dtmfError || (callExtensionID ? phoneMessages[callExtensionID] ?? '' : '')} onAnswer={answer} onHangup={hangup} onToggleMute={toggleMute} />}
+        {/* Always mounted, so screen readers announce the call when it arrives. */}
+        <p className="sr-only" aria-live="assertive">{ringingFrom ? `Incoming call from ${ringingFrom}. Alt Shift A answers.` : call ? callLabel(call) : ''}</p>
+        {/* While the phone panel is open it holds these controls. */}
+        {call && !(phoneOpen && canRegisterExtensions) && <ActiveCallBanner call={call} party={party} muted={muted} message={bannerMessage} onAnswer={answer} onHangup={hangup} onToggleMute={toggleMute} onEnableSound={enableSound} controls={controls} />}
+        {!call && ended && <section aria-label="Last call" className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-border px-4 py-3 text-sm">
+          <p role="status" className="min-w-0 flex-1 font-medium">{ended.title}
+            {phoneMessages[ended.extensionId] && <span className="block font-normal text-fault">{phoneMessages[ended.extensionId]}</span>}
+          </p>
+          {canCall && ended.number !== 'anonymous' && <Button size="sm" variant="outline" onClick={() => callNumber(ended.number)}><PhoneCall />Call again</Button>}
+          <Button size="icon" variant="ghost" aria-label="Dismiss" onClick={() => setEnded(null)}><X /></Button>
+        </section>}
 
         <Routes>
-          <Route path="/" element={<CallDeskPage canSeeCalls={canSeeCalls} canCall={canCall} callBlocked={callBlocked} onCall={callNumber}
-            phone={canRegisterExtensions ? { lineState, line: selectedExtension ?? provisionedExtensions[0], registered: phoneReady, busy: ['connecting', 'registering', 'reconnecting'].includes(provisionedExtensions[0] ? phoneStates[provisionedExtensions[0].id] ?? '' : ''), error: provisionedExtensions[0] && !phoneReady ? phoneMessages[provisionedExtensions[0].id] ?? '' : '', onRegister: () => { const line = provisionedExtensions[0]; if (line) void connectExtension(line).catch(() => undefined) }, onOpen: () => setPhoneOpen(true) } : null} />} />
+          <Route path="/" element={<CallDeskPage userName={profile.name.split(' ')[0]} system={loadState === 'loading' ? 'checking' : loadState === 'offline' ? 'down' : degraded ? 'degraded' : 'ok'} canOpenAddressBook={canPlaceCalls} canSeeCalls={canSeeCalls} canCall={canCall} callBlocked={callBlocked} onCall={callNumber} number={number} setNumber={setNumber} contacts={contacts} onSeenMissed={dismissMissed}
+            phone={canRegisterExtensions ? {
+              status: lineState,
+              headline: call ? (incoming ? 'Someone is calling you' : 'You’re on a call')
+                : { Ready: 'Ready when you are.', Connecting: 'Connecting your phone…', Reconnecting: 'Getting you back online…', Disconnected: 'Your phone lost its connection', 'Not connected': 'Connect your phone to start' }[status],
+              tone,
+              line: deskLine,
+              lines: provisionedExtensions,
+              onSelectLine: setSelectedExtensionID,
+              noLine,
+              onRetry: () => void assignedExtensionsQuery.refetch(),
+              // While a call or its summary is on screen, the message is shown there.
+              message: call || ended ? '' : deskLine ? phoneMessages[deskLine.id] ?? '' : '',
+              ready: deskState === 'registered',
+              connecting: deskState === 'connecting' || deskState === 'registering' || deskState === 'reconnecting',
+              lost: deskState === 'error',
+              onConnect: () => { if (deskLine) void connectExtension(deskLine).catch(() => undefined) },
+              onOpen: () => setPhoneOpen(true),
+              panelOpen: phoneOpen,
+              soundBlocked: ringingBlocked,
+              onUnlockSound: () => void unlockSound().then(() => setRingingBlocked(soundBlocked())),
+            } : null} />} />
           <Route path="/users" element={allow(can('users.manage'), <UsersPage currentUserID={profile.id} />)} />
           <Route path="/users/:userID" element={allow(can('users.manage'), <UserDetailRoute viewerIsOwner={platformAdmin || me.role.trim().toLowerCase() === 'owner'} currentUserID={profile.id} />)} />
-          <Route path="/extensions" element={allow(can('extensions.manage'), <ExtensionsPage key="internal" view="internal" />)} />
+          <Route path="/extensions" element={allow(can('extensions.manage'), <ExtensionsPage />)} />
           <Route path="/extensions/:extensionID" element={allow(can('extensions.manage'), <ExtensionDetailRoute />)} />
-          <Route path="/sip-trunks" element={allow(can('trunks.manage'), <ExtensionsPage key="trunks" view="trunks" />)} />
+          <Route path="/outside-lines" element={allow(can('trunks.manage'), <OutsideLinesPage />)} />
+          <Route path="/sip-trunks" element={<Navigate to="/outside-lines" replace />} />
           <Route path="/tenant-links" element={allow(can('extensions.manage'), <TenantLinksPage />)} />
-          <Route path="/dialplan" element={allow(can('dialplans.manage'), <DialplanPage />)} />
-          <Route path="/dialplan/:context" element={allow(can('dialplans.manage'), <DialplanPage />)} />
-          <Route path="/dialplan/:context/:extension" element={allow(can('dialplans.manage'), <DialplanRoutePage />)} />
+          <Route path="/call-flows" element={allow(can('dialplans.manage'), <CallFlowsPage />)} />
+          <Route path="/call-flows/:flowID" element={allow(can('dialplans.manage'), <CallFlowRoute />)} />
+          <Route path="/dialplan/*" element={<Navigate to="/call-flows" replace />} />
           <Route path="/address-book" element={allow(canPlaceCalls, <AddressBookPage canCall={canCall} callBlocked={callBlocked} onCall={callNumber} />)} />
           <Route path="/history" element={allow(canSeeCalls, <HistoryPage canCall={canCall} callBlocked={callBlocked} onCall={callNumber} />)} />
           <Route path="/settings/roles" element={allow(can('system.roles.manage'), <RolesPage />)} />

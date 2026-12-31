@@ -52,7 +52,7 @@ export function PlatformTenantsPage() {
   const tenantLink = (tenant: TenantSummary) => <span className="inline-flex flex-wrap items-center gap-2 font-medium"><Link className="hover:underline pointer-coarse:py-3" to={`/platform/tenants/${tenant.id}`}>{tenant.name}</Link>{tenant.number === 1 && <Badge variant="secondary">Default</Badge>}</span>
 
   return <section className="py-6">
-    <PageHeader title="Tenants" description="Each tenant has its own members, roles, extensions, trunks and dialplan." action={<Button onClick={() => setCreating(true)}>New tenant</Button>} />
+    <PageHeader title="Tenants" description="Each tenant has its own members, roles, extensions, outside lines and call flows." action={<Button onClick={() => setCreating(true)}>New tenant</Button>} />
 
     {tenants.isPending && <div role="status" aria-label="Loading tenants" className="mt-7 space-y-3"><Skeleton className="h-10 w-full" /><Skeleton className="h-10 w-full" /></div>}
     {tenants.error && <div role="alert" className="mt-7 flex items-center justify-between gap-4 rounded-lg border border-fault/30 bg-fault/5 p-3 text-sm text-fault">

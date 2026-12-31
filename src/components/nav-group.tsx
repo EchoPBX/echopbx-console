@@ -1,6 +1,6 @@
 import { Link, useLocation } from 'react-router'
 import {
-  ActivityIcon, AudioLinesIcon, BookUserIcon, Building2Icon, CableIcon, LayoutDashboardIcon,
+  ActivityIcon, AudioLinesIcon, BookUserIcon, Building2Icon, CableIcon, LayoutDashboardIcon, Link2Icon,
   PanelsTopLeftIcon, ShieldIcon, UsersRoundIcon, WorkflowIcon, type LucideIcon,
 } from 'lucide-react'
 import { isPathActive, type NavSection } from '@/lib/navigation'
@@ -11,8 +11,9 @@ const icons: Record<string, LucideIcon> = {
   '/address-book': BookUserIcon,
   '/history': AudioLinesIcon,
   '/extensions': PanelsTopLeftIcon,
-  '/sip-trunks': CableIcon,
-  '/dialplan': WorkflowIcon,
+  '/outside-lines': CableIcon,
+  '/tenant-links': Link2Icon,
+  '/call-flows': WorkflowIcon,
   '/users': UsersRoundIcon,
   '/settings/roles': ShieldIcon,
   '/platform/tenants': Building2Icon,

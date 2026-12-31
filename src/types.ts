@@ -20,7 +20,8 @@ export type SipAccount = { server: string; username: string; password: string; t
 export type ContactItem = { id: string; name: string; number: string }
 export type CallRecordItem = { id: string; direction: 'incoming' | 'outgoing'; remoteNumber: string; extensionNumber?: string; startedAt: string; endedAt: string; disposition: 'answered' | 'missed' | 'cancelled' | 'failed' }
 export type UserItem = { id: string; email: string; name: string; role: string }
-export type SIPTrunkItem = { id: string; name: string; provider: 'generic' | 'twilio' | 'gxw4108'; sipDomain: string; outboundProxy: string; authType: 'ip_acl' | 'credentials'; authUsername?: string; hasCredentials: boolean; enabled: boolean; provisioningState: 'pending' | 'active' | 'error'; inboundNumber?: string }
+export type SIPTrunkItem = { id: string; name: string; provider: 'generic' | 'twilio' | 'pstn'; sipDomain: string; outboundProxy: string; authType: 'ip_acl' | 'credentials'; authUsername?: string; hasCredentials: boolean; enabled: boolean; provisioningState: 'pending' | 'active' | 'error'; inboundNumber?: string; gatewayId?: string; port?: number }
+export type GatewayItem = { id: string; name: string; model: 'gxw4108' | 'other'; ports: number }
 export type DialplanStepKind = 'answer' | 'dial' | 'playback' | 'wait' | 'hangup' | 'goto' | 'noop' | 'unknown'
 export type DialplanStep = {
   kind: DialplanStepKind

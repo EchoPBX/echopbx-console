@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { isLine, ringableRoutes } from '../src/lib/lines'
+import { freePorts, isLine, ringableRoutes } from '../src/lib/lines'
 import type { DialplanGraph, DialplanRoute } from '../src/types'
 
 const route = (extension: string, extra: Partial<DialplanRoute> = {}): DialplanRoute =>
@@ -20,8 +20,15 @@ describe('ringableRoutes', () => {
 })
 
 describe('isLine', () => {
-  test('is true for a GXW4108 line only', () => {
-    expect(isLine({ provider: 'gxw4108' })).toBe(true)
+  test('is true for a PSTN gateway line only', () => {
+    expect(isLine({ provider: 'pstn' })).toBe(true)
     expect(isLine({ provider: 'twilio' })).toBe(false)
   })
+})
+
+describe('gateway ports', () => {
+  test('go up to the count of the gateway', () => expect(freePorts([], 'g1', 4)).toEqual([1, 2, 3, 4]))
+  const lines = [{ gatewayId: 'g1', port: 1 }, { gatewayId: 'g1', port: 3 }, { gatewayId: 'g2', port: 2 }]
+  test('are the ports without a line on that gateway', () => expect(freePorts(lines, 'g1', 8)).toEqual([2, 4, 5, 6, 7, 8]))
+  test('include the port the edited line already has', () => expect(freePorts(lines, 'g1', 8, 3)).toEqual([2, 3, 4, 5, 6, 7, 8]))
 })

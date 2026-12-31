@@ -180,7 +180,7 @@ export function ExtensionDetailPage({ extensionID }: { extensionID: string }) {
               <DetailValue label="Audio codecs" value="Opus, G.711 μ-law" />
               <DetailValue label="Direct media" value="Disabled (media stays anchored through Asterisk)" />
               <DetailValue label="DTLS certificate" value="Generated automatically by Asterisk" />
-              <p className="border-t border-border pt-4 text-xs leading-5 text-muted-foreground">Transport and dialplan context are supplied by Gateway configuration. Advanced PJSIP options are not editable here yet; EchoPBX intentionally does not expose every Asterisk database column as a user setting.</p>
+              <p className="border-t border-border pt-4 text-xs leading-5 text-muted-foreground">Transport and call context are supplied by Gateway configuration. Advanced PJSIP options are not editable here yet; EchoPBX intentionally does not expose every Asterisk database column as a user setting.</p>
             </CardContent>
           </Card>
         </div>
@@ -232,7 +232,7 @@ export function ExtensionDetailPage({ extensionID }: { extensionID: string }) {
       </>}
     {extension && <SipPasswordDialog account={sipAccount} onClose={() => setSipAccount(null)} returnFocus={sipButton} />}
     {extension && <ConfirmDialog open={pendingSwitch !== null} onOpenChange={open => { if (!open) setPendingSwitch(null) }} busy={busy} error={phoneError} title={pendingSwitch === 'softphoneEnabled' ? `Turn off the web phone on ${extension.number}?` : `Turn off the external SIP phone on ${extension.number}?`} description={pendingSwitch === 'softphoneEnabled' ? 'Users assigned to this extension lose the web phone on it, and their open phone connections close.' : 'The SIP password for external phones is discarded, so those phones stop registering.'} confirmLabel={pendingSwitch === 'softphoneEnabled' ? 'Turn off web phone' : 'Turn off external SIP'} onConfirm={() => { if (pendingSwitch) void setSwitch(pendingSwitch, false) }} />}
-    {extension && <ConfirmDialog open={confirmOpen} onOpenChange={open => { if (!open) setConfirmOpen(false) }} busy={busy} error={actionError} title={`Delete extension ${extension.number}?`} description="It is removed from EchoPBX and from Asterisk, including its dialplan route." confirmLabel="Delete extension" onConfirm={() => void removeExtension()} />}
+    {extension && <ConfirmDialog open={confirmOpen} onOpenChange={open => { if (!open) setConfirmOpen(false) }} busy={busy} error={actionError} title={`Delete extension ${extension.number}?`} description="It is removed from EchoPBX and from Asterisk, including its number." confirmLabel="Delete extension" onConfirm={() => void removeExtension()} />}
   </section>
 }
 

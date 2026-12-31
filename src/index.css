@@ -73,7 +73,7 @@
     --accent-foreground: #173a35;
     --destructive: #b84f49;
     --border: #dce4e9;
-    --input: #cbd6dd;
+    --input: #7d8f9c;
     --ring: #147d67;
     --chart-1: #147d67;
     --chart-2: #e6a14a;
@@ -137,17 +137,17 @@
     }
 }
 
-.dialplan-flow .react-flow {
+.flow-canvas .react-flow {
   --xy-background-color: transparent;
   background: transparent;
 }
 
-.dialplan-flow .react-flow__attribution {
+.flow-canvas .react-flow__attribution {
   background: transparent;
   color: var(--muted-foreground);
 }
 
-.dialplan-flow .react-flow__controls-button {
+.flow-canvas .react-flow__controls-button {
   background: var(--card);
   border-bottom-color: var(--border);
   fill: var(--foreground);

@@ -12,11 +12,11 @@ import { losesPhonePermission } from '@/lib/revocation'
 
 type RoleRecord = { name: string; description: string; systemRole: boolean; permissions: string[] }
 const permissionGroups = [
-  { title: 'Calls', items: [{ key: 'calls.register_extension', label: 'Register an extension', help: 'Connect an assigned line to the web phone.' }, { key: 'calls.make_call', label: 'Place calls', help: 'Start outbound calls from the Call Desk.' }, { key: 'calls.history.view', label: 'View call history', help: 'See recent and past calls.' }] },
+  { title: 'Calls', items: [{ key: 'calls.register_extension', label: 'Connect the web phone', help: 'Connect an assigned line in the browser.' }, { key: 'calls.make_call', label: 'Place calls', help: 'Start outbound calls from the Call desk.' }, { key: 'calls.history.view', label: 'View call history', help: 'See recent and past calls.' }] },
   { title: 'Users', items: [{ key: 'users.manage', label: 'Manage users', help: 'View user accounts, assign roles, and assign extensions.' }] },
   { title: 'Extensions', items: [{ key: 'extensions.manage', label: 'Manage extensions', help: 'Create, view, update, and provision extensions.' }] },
-  { title: 'Dialplans', items: [{ key: 'dialplans.manage', label: 'Manage dialplans', help: 'View and manage call routing rules.' }] },
-  { title: 'System', items: [{ key: 'trunks.manage', label: 'Manage SIP trunks', help: 'Configure carrier connections.' }, { key: 'system.roles.manage', label: 'Manage roles', help: 'Create roles and choose their permissions.' }] },
+  { title: 'Call flows', items: [{ key: 'dialplans.manage', label: 'Manage call flows', help: 'View and manage what happens when someone calls.' }] },
+  { title: 'System', items: [{ key: 'trunks.manage', label: 'Manage outside lines', help: 'Set up gateways and SIP carriers.' }, { key: 'system.roles.manage', label: 'Manage roles', help: 'Create roles and choose their permissions.' }] },
 ]
 export function RolesPage() {
   const [roles,setRoles]=useState<RoleRecord[]>([]), [permissions,setPermissions]=useState<string[]>([])
