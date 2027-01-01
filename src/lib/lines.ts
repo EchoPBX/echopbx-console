@@ -1,4 +1,4 @@
-import type { DialplanGraph, DialplanRoute, GatewayItem, SIPTrunkItem } from '@/types'
+import type { DialplanGraph, DialplanRoute, GatewayItem, LineStatus, SIPTrunkItem } from '@/types'
 
 /** A PSTN gateway line: one analog port, with a generated SIP user. */
 export const isLine = (trunk: Pick<SIPTrunkItem, 'provider'>) => trunk.provider === 'pstn'
@@ -44,3 +44,15 @@ export function lineDestination(line: SIPTrunkItem, flows: { name: string; numbe
   const flow = flows.find(item => item.number === line.inboundNumber)
   return flow ? `Goes to ${flow.name}` : `Rings ${line.inboundNumber}`
 }
+
+/** Whether Asterisk has the line. It says nothing about the gateway: see registrationLabel. */
+export const setupLabel: Record<SIPTrunkItem['provisioningState'], string> = { active: 'Set up', pending: 'Pending', error: 'Error' }
+
+const registrations: Record<LineStatus['registration'], string> = { registered: 'Registered', unregistered: 'Not registered', unknown: 'Unknown' }
+
+export const registrationLabel = (status?: LineStatus) => registrations[status?.registration ?? 'unknown']
+
+const reasons: Record<string, string> = { wrong_password: 'Wrong password', unknown_account: 'Unknown account', blocked_address: 'Address not allowed', wrong_transport: 'Wrong transport' }
+
+/** Why Asterisk refused a registration attempt. */
+export const failureReason = (reason: string) => reasons[reason] ?? 'Refused'

@@ -7,6 +7,7 @@ import { FxoLineForm, type LineSaved } from '@/components/fxo-line-form'
 import { CarrierForm } from '@/components/outside-lines/carrier-form'
 import { GatewayForm } from '@/components/outside-lines/gateway-form'
 import { GatewayPanel } from '@/components/outside-lines/gateway-panel'
+import { LineDetails } from '@/components/outside-lines/line-details'
 import { PageHeader } from '@/components/page-header'
 import { RowActions } from '@/components/row-actions'
 import { SipPasswordDialog } from '@/components/sip-password-dialog'
@@ -21,7 +22,7 @@ import type { CallFlow } from '@/lib/flows'
 import { gatewaySetup, isLine, lineDestination } from '@/lib/lines'
 import { useSession } from '@/lib/session'
 import { gatewayFetch } from '@/services/gateway'
-import type { GatewayItem, SipAccount, SIPTrunkItem } from '@/types'
+import type { GatewayItem, LineStatus, SipAccount, SIPTrunkItem } from '@/types'
 
 type Form =
   | { kind: 'gateway'; gateway: GatewayItem | null }
@@ -44,6 +45,13 @@ export function OutsideLinesPage() {
   const flows = useQuery({ queryKey: ['callFlows'], enabled: seesFlows, queryFn: () => load<CallFlow[]>('/v1/call-flows', 'your call flows') })
   const lines = (trunks.data ?? []).filter(isLine)
   const carriers = (trunks.data ?? []).filter(trunk => !isLine(trunk))
+  // Apart from the list: Asterisk can take seconds to answer, and the ports do not wait for it.
+  const status = useQuery({ queryKey: ['lineStatus'], enabled: lines.length > 0, refetchInterval: 10_000, queryFn: () => load<Record<string, LineStatus>>('/v1/sip-trunks/status', 'the line status') })
+  // An old answer is not shown as current once asking fails.
+  const statuses = status.isError ? undefined : status.data
+  const checking = status.isPending
+  const [detailsFor, setDetailsFor] = useState<string | null>(null)
+  const detailed = lines.find(line => line.id === detailsFor)
 
   const [form, setForm] = useState<Form | null>(null)
   const [nameDraft, setNameDraft] = useState('')
@@ -121,7 +129,8 @@ export function OutsideLinesPage() {
       <EmptyContent>{addMenu}</EmptyContent>
     </Empty>}
 
-    {!loading && gateways.data?.map(gateway => <GatewayPanel key={gateway.id} gateway={gateway} lines={lines.filter(line => line.gatewayId === gateway.id)} destination={line => lineDestination(line, flows.data ?? [])} busy={busy}
+    {!loading && gateways.data?.map(gateway => <GatewayPanel key={gateway.id} gateway={gateway} lines={lines.filter(line => line.gatewayId === gateway.id)} destination={line => lineDestination(line, flows.data ?? [])} statuses={statuses} checking={checking} busy={busy}
+      onDetails={line => { returnTo.current = document.querySelector<HTMLButtonElement>(`[aria-label="${CSS.escape(`Actions for ${line.name}`)}"]`); setDetailsFor(line.id) }}
       onAdd={port => open({ kind: 'line', gateway, port, line: null })}
       onEdit={line => open({ kind: 'line', gateway, port: line.port ?? 1, line })}
       onPassword={line => { setError(''); setIsNew(false); setPasswordFor(line) }}
@@ -130,7 +139,7 @@ export function OutsideLinesPage() {
       onRename={() => open({ kind: 'gateway', gateway })}
       onRemove={() => { setError(''); setRemoval({ title: `Delete gateway ${gateway.name}?`, description: 'It has no lines, so no calls are affected.', confirm: 'Delete gateway', path: `/v1/gateways/${gateway.id}`, done: `Gateway ${gateway.name} deleted.` }) }} />)}
 
-    {lines.length > 0 && <p className="max-w-2xl text-sm text-muted-foreground">To call outside, dial 0 and then the number: lines are tried in name order, and each extension has its own outside-calls switch. “Ready” means Asterisk has the line, not that the gateway is connected.</p>}
+    {lines.length > 0 && <p className="max-w-2xl text-sm text-muted-foreground">To call outside, dial 0 and then the number: lines are tried in name order, and each extension has its own outside-calls switch. “Set up” means Asterisk has the line; “Registered” means the gateway port has connected to it.</p>}
 
     {carriers.length > 0 && <div className="space-y-3">
       <h2 className="text-base font-semibold">SIP carriers</h2>
@@ -160,6 +169,8 @@ export function OutsideLinesPage() {
         </div>
       </SheetContent>
     </Sheet>
+
+    <LineDetails line={detailed} status={detailed && statuses?.[detailed.id]} checking={checking} returnFocus={returnTo} onClose={() => setDetailsFor(null)} />
 
     <ConfirmDialog open={removal !== null} onOpenChange={next => { if (!next) setRemoval(null) }} busy={busy} error={error} title={removal?.title ?? ''} description={removal?.description ?? ''} confirmLabel={removal?.confirm ?? ''} onConfirm={() => { if (removal) void remove(removal) }} />
     <ConfirmDialog open={passwordFor !== null} onOpenChange={next => { if (!next) { setPasswordFor(null); setError('') } }} busy={busy} error={error} title={isNew ? `Line ${passwordFor?.name ?? ''} added` : `New password for ${passwordFor?.name ?? ''}?`} description={isNew ? 'Create its password now and enter it on the gateway. It is shown only once.' : 'Any password it had stops working at once, and the gateway port stays offline until you enter the new one. It is shown only once.'} confirmLabel="Create password" onConfirm={() => { if (passwordFor) void createPassword(passwordFor) }} />
