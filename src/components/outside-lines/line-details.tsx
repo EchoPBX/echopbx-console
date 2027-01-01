@@ -1,7 +1,7 @@
 import type { RefObject } from 'react'
 import { registrations } from '@/components/outside-lines/gateway-panel'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
-import { failureReason, registrationLabel, setupLabel } from '@/lib/lines'
+import { failureReason, noFailuresNote, registrationLabel, setupLabel } from '@/lib/lines'
 import type { LineStatus, SIPTrunkItem } from '@/types'
 
 const time = (value: string) => new Date(value).toLocaleString()
@@ -47,7 +47,7 @@ export function LineDetails({ line, status, checking, returnFocus, onClose }: {
         <div className="space-y-2">
           <h3 className="font-semibold">Failed attempts</h3>
           {!status?.failures.length
-            ? <p className="text-muted-foreground">{status ? 'None recorded since the gateway last started.' : 'Not available.'}</p>
+            ? <p className="text-muted-foreground">{noFailuresNote(status)}</p>
             : <ul className="divide-y divide-border/70">
               {status.failures.map((failure, index) => <li key={index} className="py-2">
                 <span className="block font-medium">{failureReason(failure.reason)}</span>

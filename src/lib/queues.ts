@@ -81,6 +81,12 @@ export function keepCandidates(allowed: string[], candidates: QueueCandidate[]):
 const sameIDs = (left: string[], right: string[]) => left.length === right.length && left.every(id => right.includes(id))
 
 /**
+ * The allowed choice of a queue form: what is ticked, and the list it started from. A save compares the two,
+ * never the queue as it is now, which is read again while the form is open.
+ */
+export const allowedChoice = (stored: string[]) => ({ from: stored, chosen: stored })
+
+/**
  * The allowed list to send on save, or undefined to leave it out so the gateway keeps the stored list.
  * Left out until the candidates have loaded (otherwise every ID would look invalid) and when the choice did not change.
  */

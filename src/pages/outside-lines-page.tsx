@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Cable, ChevronDown, Globe, Plus, Router } from 'lucide-react'
 import { toast } from 'sonner'
@@ -19,7 +19,7 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, 
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { CallFlow } from '@/lib/flows'
-import { gatewaySetup, isLine, lineDestination } from '@/lib/lines'
+import { currentStatuses, gatewaySetup, isLine, lineDestination } from '@/lib/lines'
 import { useSession } from '@/lib/session'
 import { gatewayFetch } from '@/services/gateway'
 import type { GatewayItem, LineStatus, SipAccount, SIPTrunkItem } from '@/types'
@@ -47,9 +47,15 @@ export function OutsideLinesPage() {
   const carriers = (trunks.data ?? []).filter(trunk => !isLine(trunk))
   // Apart from the list: Asterisk can take seconds to answer, and the ports do not wait for it.
   const status = useQuery({ queryKey: ['lineStatus'], enabled: lines.length > 0, refetchInterval: 10_000, queryFn: () => load<Record<string, LineStatus>>('/v1/sip-trunks/status', 'the line status') })
-  // An old answer is not shown as current once asking fails.
-  const statuses = status.isError ? undefined : status.data
-  const checking = status.isPending
+  // An old answer is not shown as current. It ages without any change to the query, so the page looks again itself.
+  const [, setLooked] = useState(0)
+  useEffect(() => {
+    const timer = setInterval(() => setLooked(count => count + 1), 5_000)
+    return () => clearInterval(timer)
+  }, [])
+  const isPaused = status.fetchStatus === 'paused'
+  const statuses = currentStatuses({ data: status.data, isError: status.isError, isPaused, dataUpdatedAt: status.dataUpdatedAt }, Date.now())
+  const checking = status.isPending && !isPaused
   const [detailsFor, setDetailsFor] = useState<string | null>(null)
   const detailed = lines.find(line => line.id === detailsFor)
 

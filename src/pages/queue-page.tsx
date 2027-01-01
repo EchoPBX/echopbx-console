@@ -14,7 +14,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet 
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { allowedInSave, queueProblem, queueSettingsOf, saveNotice, strategies, type QueueCandidate, type QueueItem, type QueueMember, type QueueSettings } from '@/lib/queues'
+import { allowedChoice, allowedInSave, queueProblem, queueSettingsOf, saveNotice, strategies, type QueueCandidate, type QueueItem, type QueueMember, type QueueSettings } from '@/lib/queues'
 import { gatewayFetch } from '@/services/gateway'
 
 export function QueueRoute() {
@@ -44,11 +44,13 @@ type Draft = {
   autopauseAfter: string
   music: string
   allowed: string[]
+  allowedFrom: string[]
 }
 
 const numberOf = (value: string) => value.trim() === '' ? Number.NaN : Number(value)
 
 function draftOf(queue: QueueItem | null): Draft {
+  const allowed = allowedChoice(queue?.allowedExtensionIds ?? [])
   return {
     name: queue?.name ?? '',
     number: queue?.number ?? '',
@@ -59,7 +61,8 @@ function draftOf(queue: QueueItem | null): Draft {
     maxCallers: String(queue?.maxCallers ?? 0),
     autopauseAfter: String(queue?.autopauseAfter ?? 0),
     music: queue?.music ?? 'default',
-    allowed: queue?.allowedExtensionIds ?? [],
+    allowed: allowed.chosen,
+    allowedFrom: allowed.from,
   }
 }
 
@@ -106,7 +109,7 @@ function QueueEditor({ queue }: { queue: QueueItem | null }) {
   const choices = candidates.data ?? []
   // Allowed extensions the gateway will no longer accept (disabled) are dropped on save.
   const dropped = candidates.data ? draft.allowed.filter(id => !choices.some(candidate => candidate.extensionId === id)).length : 0
-  const set = (field: keyof Omit<Draft, 'allowed'>) => (value: string) => setDraft(current => ({ ...current, [field]: value }))
+  const set = (field: keyof Omit<Draft, 'allowed' | 'allowedFrom'>) => (value: string) => setDraft(current => ({ ...current, [field]: value }))
 
   const save = async (event: FormEvent) => {
     event.preventDefault()
@@ -114,7 +117,7 @@ function QueueEditor({ queue }: { queue: QueueItem | null }) {
     const problem = queueProblem(settings)
     if (problem) { setError(problem); return }
     // Sent only when the choice changed and the candidates are known; otherwise the gateway keeps the stored list.
-    const allowed = allowedInSave(queue?.allowedExtensionIds ?? [], draft.allowed, candidates.data)
+    const allowed = allowedInSave(draft.allowedFrom, draft.allowed, candidates.data)
     setBusy(true); setError('')
     try {
       const response = await gatewayFetch(queue ? `/v1/queues/${queue.id}` : '/v1/queues', {
@@ -129,7 +132,10 @@ function QueueEditor({ queue }: { queue: QueueItem | null }) {
       const notice = saveNotice(saved)
       if (notice.tone === 'success') toast.success(notice.text)
       else toast.warning(notice.text, { duration: Number.POSITIVE_INFINITY })
-      if (queue) setDraft(current => ({ ...current, allowed: saved.allowedExtensionIds }))
+      if (queue) {
+        const stored = allowedChoice(saved.allowedExtensionIds)
+        setDraft(current => ({ ...current, allowed: stored.chosen, allowedFrom: stored.from }))
+      }
       if (!queue) navigate(`/queues/${saved.id}`, { replace: true })
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not save the queue.')

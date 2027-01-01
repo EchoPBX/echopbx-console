@@ -52,6 +52,21 @@ const registrations: Record<LineStatus['registration'], string> = { registered: 
 
 export const registrationLabel = (status?: LineStatus) => registrations[status?.registration ?? 'unknown']
 
+/** How old an answer may be and still be shown: three of the page's 10-second polls. */
+export const statusMaxAge = 30_000
+
+/** The statuses that may be shown as current: none once asking fails, is paused (the browser is offline) or stops. */
+export function currentStatuses(
+  query: { data: Record<string, LineStatus> | undefined; isError: boolean; isPaused: boolean; dataUpdatedAt: number },
+  now: number,
+): Record<string, LineStatus> | undefined {
+  return query.isError || query.isPaused || now - query.dataUpdatedAt > statusMaxAge ? undefined : query.data
+}
+
+/** Shown instead of an empty list of failed attempts: an empty one means nothing unless the gateway could ask. */
+export const noFailuresNote = (status?: LineStatus) =>
+  status && status.registration !== 'unknown' ? 'None recorded since the gateway last started.' : 'Not available.'
+
 const reasons: Record<string, string> = { wrong_password: 'Wrong password', unknown_account: 'Unknown account', blocked_address: 'Address not allowed', wrong_transport: 'Wrong transport' }
 
 /** Why Asterisk refused a registration attempt. */
