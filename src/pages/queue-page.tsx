@@ -14,12 +14,13 @@ import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet 
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { keepCandidates, queueProblem, queueSettingsOf, strategies, type QueueCandidate, type QueueItem, type QueueMember, type QueueSettings } from '@/lib/queues'
+import { allowedInSave, queueProblem, queueSettingsOf, saveNotice, strategies, type QueueCandidate, type QueueItem, type QueueMember, type QueueSettings } from '@/lib/queues'
 import { gatewayFetch } from '@/services/gateway'
 
 export function QueueRoute() {
   const { queueID = 'new' } = useParams()
-  const queues = useQuery({ queryKey: ['queues'], queryFn: async () => {
+  // Members' state changes while the page is open (calls, pauses from other screens), so it is re-read every 10 seconds.
+  const queues = useQuery({ queryKey: ['queues'], refetchInterval: 10_000, queryFn: async () => {
     const response = await gatewayFetch('/v1/queues')
     if (!response.ok) throw new Error('Could not load the queue.')
     return response.json() as Promise<QueueItem[]>
@@ -112,17 +113,23 @@ function QueueEditor({ queue }: { queue: QueueItem | null }) {
     const settings = settingsOf(draft)
     const problem = queueProblem(settings)
     if (problem) { setError(problem); return }
+    // Sent only when the choice changed and the candidates are known; otherwise the gateway keeps the stored list.
+    const allowed = allowedInSave(queue?.allowedExtensionIds ?? [], draft.allowed, candidates.data)
     setBusy(true); setError('')
     try {
       const response = await gatewayFetch(queue ? `/v1/queues/${queue.id}` : '/v1/queues', {
         method: queue ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...queueSettingsOf(settings), name: settings.name.trim(), allowedExtensionIds: keepCandidates(draft.allowed, choices) }),
+        body: JSON.stringify({ ...queueSettingsOf(settings), name: settings.name.trim(), ...(allowed === undefined ? {} : { allowedExtensionIds: allowed }) }),
       })
       if (!response.ok) throw new Error(await failureText(response, 'Could not save the queue.'))
       const saved = await response.json() as QueueItem
       await queryClient.invalidateQueries({ queryKey: ['queues'] })
-      toast.success('Queue saved.')
+      // A warning stays on screen until dismissed, so it survives the move to the new queue's page.
+      const notice = saveNotice(saved)
+      if (notice.tone === 'success') toast.success(notice.text)
+      else toast.warning(notice.text, { duration: Number.POSITIVE_INFINITY })
+      if (queue) setDraft(current => ({ ...current, allowed: saved.allowedExtensionIds }))
       if (!queue) navigate(`/queues/${saved.id}`, { replace: true })
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not save the queue.')

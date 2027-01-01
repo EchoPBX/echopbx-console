@@ -77,3 +77,20 @@ export function queueSettingsOf(queue: QueueSettings): QueueSettings {
 export function keepCandidates(allowed: string[], candidates: QueueCandidate[]): string[] {
   return allowed.filter(id => candidates.some(candidate => candidate.extensionId === id))
 }
+
+const sameIDs = (left: string[], right: string[]) => left.length === right.length && left.every(id => right.includes(id))
+
+/**
+ * The allowed list to send on save, or undefined to leave it out so the gateway keeps the stored list.
+ * Left out until the candidates have loaded (otherwise every ID would look invalid) and when the choice did not change.
+ */
+export function allowedInSave(initial: string[], current: string[], candidates: QueueCandidate[] | undefined): string[] | undefined {
+  if (candidates === undefined || sameIDs(initial, current)) return undefined
+  return keepCandidates(current, candidates)
+}
+
+/** What the page tells the user after a save: a success, or a warning when Asterisk is not running the queue. */
+export function saveNotice(saved: { live: boolean; problem?: string }): { tone: 'success' | 'warning'; text: string } {
+  if (saved.live) return { tone: 'success', text: 'Queue saved.' }
+  return { tone: 'warning', text: saved.problem || 'Saved but not running: switch tenant contexts on in the gateway.' }
+}

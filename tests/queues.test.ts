@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { queueProblem, queueSettingsOf, keepCandidates, type QueueSettings } from '../src/lib/queues'
+import { queueProblem, queueSettingsOf, keepCandidates, allowedInSave, saveNotice, type QueueSettings } from '../src/lib/queues'
 import { navSections, routeCrumbs } from '../src/lib/navigation'
 
 const valid: QueueSettings = { name: 'Support', number: '600', strategy: 'ringall', ringSeconds: 20, retrySeconds: 5, wrapupSeconds: 10, maxCallers: 0, autopauseAfter: 0, music: 'default' }
@@ -102,5 +102,35 @@ describe('queue breadcrumbs', () => {
 
   test('a new queue is a child of the list too', () => {
     expect(routeCrumbs('/queues/new', 'Acme').at(-1)).toEqual({ label: 'Queue' })
+  })
+})
+
+describe('allowed extensions in a save', () => {
+  const candidates = [{ extensionId: 'e1', extension: '2001', name: 'Ada' }, { extensionId: 'e2', extension: '2002', name: 'Ben' }]
+
+  test('omitted while the candidates are not loaded, so the stored list is kept', () => {
+    expect(allowedInSave(['e1'], [], undefined)).toBeUndefined()
+    expect(allowedInSave(['e1'], ['e2'], undefined)).toBeUndefined()
+  })
+
+  test('omitted when the selection is unchanged, in any order', () => {
+    expect(allowedInSave(['e1', 'e2'], ['e1', 'e2'], candidates)).toBeUndefined()
+    expect(allowedInSave(['e1', 'e2'], ['e2', 'e1'], candidates)).toBeUndefined()
+  })
+
+  test('sent when changed, with only candidate IDs; an empty choice sends an empty list', () => {
+    expect(allowedInSave(['e1'], ['e1', 'e2', 'gone'], candidates)).toEqual(['e1', 'e2'])
+    expect(allowedInSave(['e1'], [], candidates)).toEqual([])
+  })
+})
+
+describe('the answer to a save', () => {
+  test('a live queue is a plain success', () => {
+    expect(saveNotice({ live: true })).toEqual({ tone: 'success', text: 'Queue saved.' })
+  })
+
+  test('a queue saved but not running says why, as a warning', () => {
+    expect(saveNotice({ live: false, problem: 'Asterisk was not updated' })).toEqual({ tone: 'warning', text: 'Asterisk was not updated' })
+    expect(saveNotice({ live: false })).toEqual({ tone: 'warning', text: 'Saved but not running: switch tenant contexts on in the gateway.' })
   })
 })
