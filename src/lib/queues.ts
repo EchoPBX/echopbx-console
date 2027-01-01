@@ -123,12 +123,12 @@ export function myQueueNote(row: MyQueue): string {
 
 /**
  * The PUT for one change to a row. The gateway wants both flags every time, so the one not being changed
- * is kept as the row has it. Pausing is only meaningful while joined.
+ * is kept as the row has it. Joining from the desk always unpauses. Pausing is only meaningful while joined.
  */
 export function myQueueChange(row: MyQueue, action: MyQueueAction): { path: string; body: { joined: boolean; paused: boolean } } {
   const path = `/v1/me/queues/${encodeURIComponent(row.queueId)}/extensions/${encodeURIComponent(row.extensionId)}`
   switch (action) {
-    case 'join': return { path, body: { joined: true, paused: row.paused } }
+    case 'join': return { path, body: { joined: true, paused: false } }
     case 'leave': return { path, body: { joined: false, paused: row.paused } }
     case 'pause': return { path, body: { joined: true, paused: true } }
     case 'resume': return { path, body: { joined: true, paused: false } }

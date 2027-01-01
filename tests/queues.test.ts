@@ -152,9 +152,14 @@ describe('my queues on the call desk', () => {
     expect(myQueueNote(row({ joined: false, reachable: false }))).toBe('')
   })
 
-  test('joining and leaving keep the row paused state, as the queue page does', () => {
-    expect(myQueueChange(row({ paused: true }), 'join')).toEqual({ path: '/v1/me/queues/q1/extensions/e1', body: { joined: true, paused: true } })
+  test('joining from the desk always unpauses, even when the row was left paused', () => {
+    expect(myQueueChange(row({ paused: true }), 'join')).toEqual({ path: '/v1/me/queues/q1/extensions/e1', body: { joined: true, paused: false } })
+    expect(myQueueChange(row(), 'join').body).toEqual({ joined: true, paused: false })
+  })
+
+  test('leaving keeps the row paused state', () => {
     expect(myQueueChange(row({ joined: true }), 'leave')).toEqual({ path: '/v1/me/queues/q1/extensions/e1', body: { joined: false, paused: false } })
+    expect(myQueueChange(row({ joined: true, paused: true }), 'leave').body).toEqual({ joined: false, paused: true })
   })
 
   test('pausing and resuming send joined as true with the new paused value', () => {

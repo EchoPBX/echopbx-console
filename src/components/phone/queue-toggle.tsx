@@ -42,16 +42,22 @@ export function MyQueuesPanel() {
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not change your queue.')
     } finally {
-      setBusy('')
+      // Rows stay disabled until the refetch lands, so a stale row cannot be acted on.
       await queryClient.invalidateQueries({ queryKey: ['myQueues'] })
+      setBusy('')
     }
   }
 
   if (query.isPending) return null
   if (query.isError) {
+    // The last good list was empty: nothing to hide, so the panel stays hidden as it was.
+    if (query.data?.length === 0) return null
     return <Card className="shadow-none">
       <CardHeader><CardTitle className="text-base">My queues</CardTitle></CardHeader>
-      <CardContent><p role="alert" className="text-sm text-fault">{query.error.message} Your queue state is not shown until it loads.</p></CardContent>
+      <CardContent className="space-y-1">
+        <p role="alert" className="text-sm text-fault">{query.error.message}</p>
+        <p className="text-sm text-muted-foreground">Your queue state is not shown until it loads.</p>
+      </CardContent>
     </Card>
   }
   if (rows.length === 0) return null
