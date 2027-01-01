@@ -1,5 +1,5 @@
 /** A call flow as the gateway stores it: blocks, and one connection per exit. */
-export type BlockType = 'start' | 'ring' | 'menu' | 'ask' | 'call' | 'hours' | 'if' | 'repeat' | 'play' | 'hangup'
+export type BlockType = 'start' | 'ring' | 'menu' | 'ask' | 'call' | 'hours' | 'if' | 'repeat' | 'play' | 'hangup' | 'queue' | 'back' | 'leave'
 export type FlowBlock = {
   id: string
   type: BlockType
@@ -22,14 +22,27 @@ export type FlowBlock = {
   line?: string
   number?: string
   callerId?: string
+  /** A queue block: the queue's id, its priority (1 to 10) and the seconds of waiting at which its events run. */
+  queue?: string
+  priority?: number
+  after?: number[]
 }
 export type FlowEdge = { from: string; out: string; to: string }
 export type FlowGraph = { nodes: FlowBlock[]; edges: FlowEdge[] }
 export type CallFlow = { id: string; name: string; number: string; graph: FlowGraph; live: boolean; problem?: string }
+/** A queue as the flow editor needs it. The list itself may be missing while it loads or after it fails. */
+export type QueueRef = { id: string; name: string }
 
-export const blockLabels: Record<BlockType, string> = { start: 'Call comes in', ring: 'Ring people', menu: 'Keypad menu', ask: 'Ask for digits', call: 'Call outside', if: 'Check something', repeat: 'Repeat', hours: 'Opening hours', play: 'Play a message', hangup: 'Hang up' }
-export const addable: BlockType[] = ['ring', 'menu', 'ask', 'call', 'play', 'hours', 'if', 'repeat', 'hangup']
+export const blockLabels: Record<BlockType, string> = { start: 'Call comes in', ring: 'Ring people', menu: 'Keypad menu', ask: 'Ask for digits', call: 'Call outside', if: 'Check something', repeat: 'Repeat', hours: 'Opening hours', play: 'Play a message', hangup: 'Hang up', queue: 'Send to queue', back: 'Back to waiting', leave: 'Leave queue' }
+export const addable: BlockType[] = ['ring', 'menu', 'ask', 'call', 'play', 'hours', 'if', 'repeat', 'queue', 'back', 'leave', 'hangup']
 export const weekdays = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
+
+/** The exits a queue block has whatever its events: nobody there, queue full, queue unavailable. */
+export const queueExits = ['nobody', 'full', 'unavailable'] as const
+const queueExitLabels: Record<string, string> = { nobody: 'Nobody there', full: 'Queue full', unavailable: 'Queue unavailable' }
+const afterPrefix = 'after:'
+const maxAfter = 10
+const queueIDPattern = /^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/
 
 export function newBlock(type: BlockType, id: string, x: number, y: number, timezone: string): FlowBlock {
   const block = { id, type, x, y }
@@ -41,6 +54,7 @@ export function newBlock(type: BlockType, id: string, x: number, y: number, time
   if (type === 'menu') return { ...block, sound: '', seconds: 5 }
   if (type === 'hours') return { ...block, from: '09:00', to: '18:00', days: weekdays.slice(0, 5), timezone }
   if (type === 'play') return { ...block, sound: '' }
+  if (type === 'queue') return { ...block, queue: '', priority: 5, after: [] }
   return block
 }
 
@@ -58,11 +72,16 @@ export function nextVariable(blocks: FlowBlock[]) {
   return name
 }
 
-/** The exits of a block. A menu shows the keys in use and two free ones. */
+/** The exits of a block. A menu shows the keys in use and two free ones. A queue shows its three fixed exits, then its times in order. */
 export function outputs(block: FlowBlock, edges: FlowEdge[]): { id: string; label: string }[] {
   if (block.type === 'start') return [{ id: 'next', label: 'Then' }]
   if (block.type === 'ring') return [{ id: 'noanswer', label: 'Nobody answers' }]
   if (block.type === 'play') return [{ id: 'next', label: 'Then' }]
+  if (block.type === 'leave') return [{ id: 'next', label: 'Then' }]
+  if (block.type === 'queue') return [
+    ...queueExits.map(id => ({ id, label: queueExitLabels[id] })),
+    ...[...(block.after ?? [])].sort((a, b) => a - b).map(seconds => ({ id: `${afterPrefix}${seconds}`, label: `After ${seconds} seconds` })),
+  ]
   if (block.type === 'hours') return [{ id: 'open', label: 'Open' }, { id: 'closed', label: 'Closed' }]
   if (block.type === 'ask') return [{ id: 'ok', label: 'Got the digits' }, { id: 'failed', label: 'Gave up' }]
   if (block.type === 'call') return [{ id: 'noanswer', label: 'Not connected' }]
@@ -76,9 +95,33 @@ export function outputs(block: FlowBlock, edges: FlowEdge[]): { id: string; labe
   return []
 }
 
+/** The fixed queue exits with no connection. Outside an event branch, a caller who reaches one of them is hung up. */
+export function hangsUp(block: FlowBlock, edges: FlowEdge[]): string[] {
+  if (block.type !== 'queue') return []
+  return queueExits.filter(exit => !edges.some(edge => edge.from === block.id && edge.out === exit))
+}
+
 export function connect(edges: FlowEdge[], from: string, out: string, to: string): FlowEdge[] {
   if (to === 'start') return edges
   return [...edges.filter(edge => !(edge.from === from && edge.out === out)), { from, out, to }]
+}
+
+/**
+ * Replaces one block. A queue's timed events that are no longer in its list lose their connection; nothing else is touched,
+ * so a change made while the queue list is missing keeps the queue and its connections.
+ */
+export function withBlock(graph: FlowGraph, next: FlowBlock): FlowGraph {
+  const times = new Set((next.after ?? []).map(seconds => `${afterPrefix}${seconds}`))
+  const edges = graph.edges.filter(edge => !(edge.from === next.id && edge.out.startsWith(afterPrefix) && !times.has(edge.out)))
+  return { nodes: graph.nodes.map(block => block.id === next.id ? next : block), edges }
+}
+
+/** The choices for a block's queue. The saved queue is always one of them, so an unloaded or failed list never changes it. */
+export function queueOptions(saved: string, queues: QueueRef[] | undefined): { value: string; label: string }[] {
+  if (queues === undefined) return saved ? [{ value: saved, label: 'Saved queue (list not loaded)' }] : []
+  const options = queues.map(queue => ({ value: queue.id, label: queue.name }))
+  if (saved && !queues.some(queue => queue.id === saved)) return [{ value: saved, label: 'Saved queue (not in the list)' }, ...options]
+  return options
 }
 
 export function removeBlock(blocks: FlowBlock[], edges: FlowEdge[], id: string): { blocks: FlowBlock[]; edges: FlowEdge[] } {
@@ -88,10 +131,24 @@ export function removeBlock(blocks: FlowBlock[], edges: FlowEdge[], id: string):
 
 const soundName = /^[A-Za-z0-9][A-Za-z0-9_./-]{0,63}$/
 
-/** What a block still needs before the flow can be saved, or nothing. */
-export function blockProblem(block: FlowBlock, saved?: string[]): string {
+/**
+ * What a block still needs before the flow can be saved, or nothing. saved lists the variables some block saves.
+ * queues lists the queue IDs; while it is undefined (loading or failed) a queue is not checked against it.
+ */
+export function blockProblem(block: FlowBlock, saved?: string[], queues?: QueueRef[]): string {
   const seconds = block.seconds ?? 0
   if (block.type === 'ring') return !block.extensions?.length ? 'Choose who to ring' : seconds < 5 || seconds > 120 ? 'Ring for 5 to 120 seconds' : ''
+  if (block.type === 'queue') {
+    if (!queueIDPattern.test(block.queue ?? '')) return 'Choose the queue callers are sent to'
+    if (queues && !queues.some(queue => queue.id === block.queue)) return 'That queue no longer exists'
+    const priority = block.priority ?? 0
+    if (!Number.isInteger(priority) || priority < 1 || priority > 10) return 'Priority is 1 to 10'
+    const times = block.after ?? []
+    if (times.length > maxAfter) return 'Up to 10 timed events'
+    if (times.some(time => !Number.isInteger(time) || time < 5 || time > 3600)) return 'Timed events are 5 to 3600 seconds'
+    if (new Set(times).size !== times.length) return 'Each time can be used once'
+    return ''
+  }
   const tries = block.tries ?? 0
   if (block.type === 'ask') {
     const name = variableName(block)
