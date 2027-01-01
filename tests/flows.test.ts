@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { blockProblem, connect, newBlock, nextId, nextVariable, variables, outputs, removeBlock, type FlowBlock, type FlowEdge } from '../src/lib/flows'
+import { blockProblem, connect, hangsUp, newBlock, nextId, nextVariable, queueOptions, variables, outputs, removeBlock, withBlock, type FlowBlock, type FlowEdge, type QueueRef } from '../src/lib/flows'
 
 const block = (type: FlowBlock['type'], extra: Partial<FlowBlock> = {}): FlowBlock => ({ ...newBlock(type, 'n1', 0, 0, 'Europe/Madrid'), ...extra })
 
@@ -54,5 +54,58 @@ describe('call flow blocks', () => {
     expect(blockProblem(block('play', { sound: 'two words' }))).toBe('A sound name has no spaces')
     expect(blockProblem(block('hours', { days: [] }))).toBe('Choose the open days')
     expect(blockProblem(block('menu'))).toBe('')
+  })
+})
+
+const QUEUE = '6f1c2a3e-9b7d-4c1a-8e2f-0a1b2c3d4e5f'
+const OTHER = '11111111-2222-4333-8444-555555555555'
+const queues: QueueRef[] = [{ id: QUEUE, name: 'Support' }, { id: OTHER, name: 'Sales' }]
+const queue = (extra: Partial<FlowBlock> = {}) => block('queue', { id: 'q1', queue: QUEUE, priority: 5, after: [], ...extra })
+
+describe('queue blocks', () => {
+  test('a queue block is sent to a queue with priority 5 by default', () => {
+    expect(newBlock('queue', 'n1', 0, 0, 'Europe/Madrid')).toMatchObject({ queue: '', priority: 5, after: [] })
+  })
+  test('outputs lists the three fixed exits, then the times ascending', () => {
+    const edges: FlowEdge[] = [{ from: 'q1', out: 'nobody', to: 'x' }]
+    expect(outputs(queue({ after: [60, 5, 300] }), edges).map(o => o.id)).toEqual(['nobody', 'full', 'unavailable', 'after:5', 'after:60', 'after:300'])
+    expect(outputs(queue({ after: [60, 5] }), []).map(o => o.label)).toEqual(['Nobody there', 'Queue full', 'Queue unavailable', 'After 5 seconds', 'After 60 seconds'])
+  })
+  test('removing a time removes its edge and keeps the others', () => {
+    const graph = { nodes: [queue({ after: [5, 60] })], edges: [{ from: 'q1', out: 'after:5', to: 'a' }, { from: 'q1', out: 'after:60', to: 'b' }, { from: 'q1', out: 'nobody', to: 'c' }] }
+    const next = withBlock(graph, queue({ after: [5] }))
+    expect(next.nodes[0]).toMatchObject({ after: [5] })
+    expect(next.edges).toEqual([{ from: 'q1', out: 'after:5', to: 'a' }, { from: 'q1', out: 'nobody', to: 'c' }])
+  })
+  test('a change that keeps the queue and its edges keeps them all', () => {
+    const graph = { nodes: [queue({ after: [5] })], edges: [{ from: 'q1', out: 'after:5', to: 'a' }] }
+    expect(withBlock(graph, queue({ after: [5], priority: 2 })).edges).toEqual(graph.edges)
+  })
+  test('unconnected fixed exits hang callers up; timed events do not', () => {
+    expect(hangsUp(queue({ after: [5] }), [{ from: 'q1', out: 'full', to: 'x' }])).toEqual(['nobody', 'unavailable'])
+    expect(hangsUp(queue({ after: [5] }), [])).toEqual(['nobody', 'full', 'unavailable'])
+  })
+  test('blockProblem mirrors the gateway: a queue, priority 1 to 10, up to 10 unique times of 5 to 3600 seconds', () => {
+    expect(blockProblem(queue(), [], queues)).toBe('')
+    expect(blockProblem(queue({ queue: '' }), [], queues)).toBe('Choose the queue callers are sent to')
+    expect(blockProblem(queue({ queue: 'support' }), [], queues)).toBe('Choose the queue callers are sent to')
+    expect(blockProblem(queue({ queue: OTHER.replace('5', '9') }), [], queues)).toBe('That queue no longer exists')
+    expect(blockProblem(queue({ priority: 0 }), [], queues)).toBe('Priority is 1 to 10')
+    expect(blockProblem(queue({ priority: 11 }), [], queues)).toBe('Priority is 1 to 10')
+    expect(blockProblem(queue({ after: [4] }), [], queues)).toBe('Timed events are 5 to 3600 seconds')
+    expect(blockProblem(queue({ after: [3601] }), [], queues)).toBe('Timed events are 5 to 3600 seconds')
+    expect(blockProblem(queue({ after: [5, 5] }), [], queues)).toBe('Each time can be used once')
+    expect(blockProblem(queue({ after: Array.from({ length: 11 }, (_, i) => 5 + i) }), [], queues)).toBe('Up to 10 timed events')
+    expect(blockProblem(queue({ after: [5, 3600] }), [], queues)).toBe('')
+  })
+  test('a queue list that is loading or failed never makes a saved queue a problem', () => {
+    expect(blockProblem(queue(), [], undefined)).toBe('')
+    expect(blockProblem(queue({ queue: QUEUE }), [], undefined)).toBe('')
+  })
+  test('the queue choice keeps the saved queue while the list is missing, and never picks another', () => {
+    expect(queueOptions(QUEUE, undefined)).toEqual([{ value: QUEUE, label: 'Saved queue (list not loaded)' }])
+    expect(queueOptions(QUEUE, queues)).toEqual([{ value: QUEUE, label: 'Support' }, { value: OTHER, label: 'Sales' }])
+    expect(queueOptions('gone', queues)).toEqual([{ value: 'gone', label: 'Saved queue (not in the list)' }, { value: QUEUE, label: 'Support' }, { value: OTHER, label: 'Sales' }])
+    expect(queueOptions('', queues)[0]).toEqual({ value: QUEUE, label: 'Support' })
   })
 })

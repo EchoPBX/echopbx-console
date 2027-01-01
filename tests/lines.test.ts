@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { freePorts, isLine, ringableRoutes } from '../src/lib/lines'
+import { failureReason, freePorts, isLine, registrationLabel, ringableRoutes, setupLabel } from '../src/lib/lines'
 import type { DialplanGraph, DialplanRoute } from '../src/types'
 
 const route = (extension: string, extra: Partial<DialplanRoute> = {}): DialplanRoute =>
@@ -31,4 +31,23 @@ describe('gateway ports', () => {
   const lines = [{ gatewayId: 'g1', port: 1 }, { gatewayId: 'g1', port: 3 }, { gatewayId: 'g2', port: 2 }]
   test('are the ports without a line on that gateway', () => expect(freePorts(lines, 'g1', 8)).toEqual([2, 4, 5, 6, 7, 8]))
   test('include the port the edited line already has', () => expect(freePorts(lines, 'g1', 8, 3)).toEqual([2, 3, 4, 5, 6, 7, 8]))
+})
+
+describe('line registration', () => {
+  const status = (registration: 'registered' | 'unregistered' | 'unknown') => ({ registration, failures: [] })
+  test('is named for each of the three states', () => {
+    expect(registrationLabel(status('registered'))).toBe('Registered')
+    expect(registrationLabel(status('unregistered'))).toBe('Not registered')
+    expect(registrationLabel(status('unknown'))).toBe('Unknown')
+  })
+  test('is unknown, not unregistered, when there is no answer', () => expect(registrationLabel(undefined)).toBe('Unknown'))
+  test('never reads as ready', () => {
+    const shown = ['active', 'pending', 'error'].map(state => setupLabel[state as keyof typeof setupLabel])
+    expect([...shown, registrationLabel(status('unregistered'))]).not.toContain('Ready')
+    expect(setupLabel.active).toBe('Set up')
+  })
+  test('names why an attempt was refused', () => {
+    expect(failureReason('wrong_password')).toBe('Wrong password')
+    expect(failureReason('something_new')).toBe('Refused')
+  })
 })

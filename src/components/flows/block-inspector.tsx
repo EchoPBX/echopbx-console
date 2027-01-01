@@ -1,10 +1,11 @@
+import { useState } from 'react'
 import { Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { blockLabels, variableName, weekdays, type FlowBlock } from '@/lib/flows'
+import { blockLabels, hangsUp, queueOptions, variableName, weekdays, type FlowBlock, type FlowEdge, type QueueRef } from '@/lib/flows'
 import type { ExtensionItem, SIPTrunkItem } from '@/types'
 
 const dayNames: Record<string, string> = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' }
@@ -20,25 +21,33 @@ const help: Record<FlowBlock['type'], string> = {
   hours: 'Sends the call one way while you are open and another while you are closed.',
   play: 'Answers the call and plays a sound.',
   hangup: 'Ends the call.',
+  queue: 'Puts the caller in line. Callers wait with music until someone takes the call, or a timed event below runs.',
+  back: 'Returns a caller from a timed event to waiting, keeping their place in the queue.',
+  leave: 'Takes a caller out of the queue for good, then carries on with what is connected here.',
 }
 
-export function BlockInspector({ block, extensions, lines, variables, incoming, onChange, onRemove }: {
+export function BlockInspector({ block, extensions, lines, variables, edges, queues, queueNote, incoming, onChange, onRemove }: {
   block: FlowBlock
   extensions: ExtensionItem[]
   lines: SIPTrunkItem[]
   variables: string[]
+  edges: FlowEdge[]
+  /** The queues; undefined while they load or after they failed, and then the saved queue is kept as it is. */
+  queues?: QueueRef[]
+  queueNote?: string
   /** The PSTN lines that can come here; absent when the role cannot manage lines. */
   incoming?: { lines: SIPTrunkItem[]; chosen: string[]; dialsOut: boolean; goes: (line: SIPTrunkItem) => string; onChange: (chosen: string[]) => void }
   onChange: (block: FlowBlock) => void
   onRemove: () => void
 }) {
+  const [time, setTime] = useState('')
   const number = (value: string) => Number(value.replace(/\D/g, '').slice(0, 3))
   const toggle = (list: string[], value: string, on: boolean) => on ? [...list, value] : list.filter(item => item !== value)
   const sound = (key: 'sound' | 'invalidSound', label: string, placeholder: string) => <Field>
     <FieldLabel htmlFor={`block-${key}`}>{label}</FieldLabel>
     <Input id={`block-${key}`} className="font-mono" value={block[key] ?? ''} placeholder={placeholder} onChange={event => onChange({ ...block, [key]: event.target.value.trim() })} />
   </Field>
-  const count = (key: 'seconds' | 'digits' | 'tries', label: string) => <Field>
+  const count = (key: 'seconds' | 'digits' | 'tries' | 'priority', label: string) => <Field>
     <FieldLabel htmlFor={`block-${key}`}>{label}</FieldLabel>
     <Input id={`block-${key}`} className="font-mono" inputMode="numeric" value={block[key] || ''} onChange={event => onChange({ ...block, [key]: number(event.target.value) })} />
   </Field>
@@ -54,6 +63,15 @@ export function BlockInspector({ block, extensions, lines, variables, incoming, 
       <SelectContent>{options.map(([value, title]) => <SelectItem key={value} value={value}>{title}</SelectItem>)}</SelectContent>
     </Select>
   </Field>
+  const times = [...(block.after ?? [])].sort((a, b) => a - b)
+  const newTime = Number(time)
+  const timeProblem = !time ? '' : !Number.isInteger(newTime) || newTime < 5 || newTime > 3600 ? 'Use 5 to 3600 seconds' : times.includes(newTime) ? 'That time is already set' : times.length >= 10 ? 'Up to 10 times' : ''
+  const addTime = () => {
+    if (!time || timeProblem) return
+    onChange({ ...block, after: [...times, newTime] })
+    setTime('')
+  }
+  const hung = hangsUp(block, edges).map(exit => exit === 'nobody' ? 'Nobody there' : exit === 'full' ? 'Queue full' : 'Queue unavailable')
   return <div className="space-y-4">
     <div>
       <h2 className="text-base font-semibold">{blockLabels[block.type]}</h2>
@@ -113,6 +131,34 @@ export function BlockInspector({ block, extensions, lines, variables, incoming, 
         {text('value', 'This', '+351')}
       </>}
       {block.type === 'repeat' && count('tries', 'Times to go again')}
+      {block.type === 'queue' && <>
+        <Field>
+          <FieldLabel htmlFor="block-queue">Queue</FieldLabel>
+          <Select value={block.queue ?? ''} onValueChange={value => onChange({ ...block, queue: value })}>
+            <SelectTrigger id="block-queue" className="w-full"><SelectValue placeholder="Choose" /></SelectTrigger>
+            <SelectContent>{queueOptions(block.queue ?? '', queues).map(option => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
+          </Select>
+          {queueNote && <FieldDescription>{queueNote}</FieldDescription>}
+        </Field>
+        {count('priority', 'Priority (1 to 10, 10 goes first)')}
+        <FieldSet>
+          <FieldLegend variant="label">Timed events</FieldLegend>
+          {times.length === 0 && <p className="text-sm text-muted-foreground">None. Add a time to run a block after callers have waited that long.</p>}
+          {times.map(seconds => <div key={seconds} className="flex items-center justify-between gap-2">
+            <span className="text-sm">After {seconds} seconds</span>
+            <Button type="button" variant="ghost" size="sm" onClick={() => onChange({ ...block, after: times.filter(item => item !== seconds) })}>Remove {seconds} seconds</Button>
+          </div>)}
+          <div className="flex items-start gap-2">
+            <Field className="flex-1">
+              <FieldLabel htmlFor="block-time">Seconds of waiting</FieldLabel>
+              <Input id="block-time" className="font-mono" inputMode="numeric" value={time} onChange={event => setTime(event.target.value.replace(/\D/g, '').slice(0, 4))} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); addTime() } }} />
+              {timeProblem && <FieldDescription>{timeProblem}</FieldDescription>}
+            </Field>
+            <Button type="button" variant="outline" className="mt-6" disabled={!time || !!timeProblem} onClick={addTime}>Add time</Button>
+          </div>
+        </FieldSet>
+        {hung.length > 0 && <p className="text-sm text-fault">Callers will be hung up when: {hung.join(', ')}. Connect them to a block to keep them.</p>}
+      </>}
       {(block.type === 'ring' || block.type === 'menu' || block.type === 'ask' || block.type === 'call') && count('seconds', block.type === 'menu' ? 'Wait for a key (seconds)' : block.type === 'ask' ? 'Wait for digits (seconds)' : 'Ring for (seconds)')}
       {block.type === 'hours' && <>
         <div className="grid grid-cols-2 gap-3">

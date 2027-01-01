@@ -2,12 +2,13 @@ import { useMemo, useState, type DragEvent } from 'react'
 import { Background, Controls, ReactFlow, type Edge, type OnNodesChange, type ReactFlowInstance } from '@xyflow/react'
 import '@xyflow/react/style.css'
 import { BlockNode, type BlockFlowNode } from '@/components/flows/block-node'
-import { blockProblem, connect, outputs, removeBlock, variableName, variables, type BlockType, type FlowBlock, type FlowGraph } from '@/lib/flows'
+import { blockProblem, connect, hangsUp, outputs, removeBlock, variableName, variables, type BlockType, type FlowBlock, type FlowGraph, type QueueRef } from '@/lib/flows'
 
 const nodeTypes = { block: BlockNode }
 export const dragType = 'application/x-echopbx-block'
 
-function summary(block: FlowBlock): string {
+function summary(block: FlowBlock, queues: QueueRef[] | undefined): string {
+  if (block.type === 'queue') return `${queues?.find(queue => queue.id === block.queue)?.name ?? 'Queue'} · priority ${block.priority}`
   if (block.type === 'ring') return `${block.extensions?.join(', ')} · ${block.seconds}s`
   if (block.type === 'play' || block.type === 'menu') return block.sound ?? ''
   if (block.type === 'ask') return `${block.digits} digits → {${variableName(block)}}`
@@ -19,8 +20,10 @@ function summary(block: FlowBlock): string {
 }
 
 /** The drawing surface: blocks are dragged about and joined from their exits. */
-export function FlowCanvas({ graph, selected, onSelect, onChange, onDrop }: {
+export function FlowCanvas({ graph, selected, queues, onSelect, onChange, onDrop }: {
   graph: FlowGraph
+  /** The queues to name queue blocks by; undefined while they are loading or after they failed. */
+  queues?: QueueRef[]
   selected: string
   onSelect: (id: string) => void
   onChange: (graph: FlowGraph) => void
@@ -33,8 +36,8 @@ export function FlowCanvas({ graph, selected, onSelect, onChange, onDrop }: {
   const [fresh] = useState(() => graph.nodes.length === 1)
   const nodes = useMemo<BlockFlowNode[]>(() => graph.nodes.map(block => ({
     id: block.id, type: 'block', position: { x: block.x, y: block.y }, selected: block.id === selected, deletable: block.type !== 'start', measured: sizes[block.id],
-    data: { block, summary: summary(block), problem: blockProblem(block, variables(graph.nodes)), exits: outputs(block, graph.edges) },
-  })), [graph, selected, sizes])
+    data: { block, summary: summary(block, queues), problem: blockProblem(block, variables(graph.nodes), queues), exits: outputs(block, graph.edges), hangsUp: hangsUp(block, graph.edges) },
+  })), [graph, selected, sizes, queues])
   const edges = useMemo<Edge[]>(() => graph.edges.map(edge => ({
     id: `${edge.from} ${edge.out}`, source: edge.from, sourceHandle: edge.out, target: edge.to, type: 'smoothstep', style: { stroke: '#147d67', strokeWidth: 2 },
   })), [graph.edges])

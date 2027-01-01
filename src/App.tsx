@@ -24,6 +24,8 @@ import { CallFlowsPage } from '@/pages/call-flows-page'
 import { ExtensionDetailRoute } from '@/pages/extension-detail-page'
 import { ExtensionsPage } from '@/pages/extensions-page'
 import { OutsideLinesPage } from '@/pages/outside-lines-page'
+import { QueueRoute } from '@/pages/queue-page'
+import { QueuesPage } from '@/pages/queues-page'
 import { HistoryPage } from '@/pages/history-page'
 import { InviteAcceptPage } from '@/pages/invite-accept-page'
 import { NoTenantPage } from '@/pages/no-tenant'
@@ -554,6 +556,8 @@ function Console() {
           <Route path="/tenant-links" element={allow(can('extensions.manage'), <TenantLinksPage />)} />
           <Route path="/call-flows" element={allow(can('dialplans.manage'), <CallFlowsPage />)} />
           <Route path="/call-flows/:flowID" element={allow(can('dialplans.manage'), <CallFlowRoute />)} />
+          <Route path="/queues" element={allow(can('queues.manage'), <QueuesPage />)} />
+          <Route path="/queues/:queueID" element={allow(can('queues.manage'), <QueueRoute />)} />
           <Route path="/dialplan/*" element={<Navigate to="/call-flows" replace />} />
           <Route path="/address-book" element={allow(canPlaceCalls, <AddressBookPage canCall={canCall} callBlocked={callBlocked} onCall={callNumber} />)} />
           <Route path="/history" element={allow(canSeeCalls, <HistoryPage canCall={canCall} callBlocked={callBlocked} onCall={callNumber} />)} />

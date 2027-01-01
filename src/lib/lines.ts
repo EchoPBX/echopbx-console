@@ -1,4 +1,4 @@
-import type { DialplanGraph, DialplanRoute, GatewayItem, SIPTrunkItem } from '@/types'
+import type { DialplanGraph, DialplanRoute, GatewayItem, LineStatus, SIPTrunkItem } from '@/types'
 
 /** A PSTN gateway line: one analog port, with a generated SIP user. */
 export const isLine = (trunk: Pick<SIPTrunkItem, 'provider'>) => trunk.provider === 'pstn'
@@ -44,3 +44,30 @@ export function lineDestination(line: SIPTrunkItem, flows: { name: string; numbe
   const flow = flows.find(item => item.number === line.inboundNumber)
   return flow ? `Goes to ${flow.name}` : `Rings ${line.inboundNumber}`
 }
+
+/** Whether Asterisk has the line. It says nothing about the gateway: see registrationLabel. */
+export const setupLabel: Record<SIPTrunkItem['provisioningState'], string> = { active: 'Set up', pending: 'Pending', error: 'Error' }
+
+const registrations: Record<LineStatus['registration'], string> = { registered: 'Registered', unregistered: 'Not registered', unknown: 'Unknown' }
+
+export const registrationLabel = (status?: LineStatus) => registrations[status?.registration ?? 'unknown']
+
+/** How old an answer may be and still be shown: three of the page's 10-second polls. */
+export const statusMaxAge = 30_000
+
+/** The statuses that may be shown as current: none once asking fails, is paused (the browser is offline) or stops. */
+export function currentStatuses(
+  query: { data: Record<string, LineStatus> | undefined; isError: boolean; isPaused: boolean; dataUpdatedAt: number },
+  now: number,
+): Record<string, LineStatus> | undefined {
+  return query.isError || query.isPaused || now - query.dataUpdatedAt > statusMaxAge ? undefined : query.data
+}
+
+/** Shown instead of an empty list of failed attempts: an empty one means nothing unless the gateway could ask. */
+export const noFailuresNote = (status?: LineStatus) =>
+  status && status.registration !== 'unknown' ? 'None recorded since the gateway last started.' : 'Not available.'
+
+const reasons: Record<string, string> = { wrong_password: 'Wrong password', unknown_account: 'Unknown account', blocked_address: 'Address not allowed', wrong_transport: 'Wrong transport' }
+
+/** Why Asterisk refused a registration attempt. */
+export const failureReason = (reason: string) => reasons[reason] ?? 'Refused'

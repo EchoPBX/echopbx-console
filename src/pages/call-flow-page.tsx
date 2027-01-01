@@ -10,7 +10,8 @@ import { dragType, FlowCanvas } from '@/components/flows/flow-canvas'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
-import { addable, blockLabels, blockProblem, newBlock, nextId, nextVariable, removeBlock, variables, type BlockType, type CallFlow, type FlowGraph } from '@/lib/flows'
+import { addable, blockLabels, blockProblem, newBlock, nextId, nextVariable, removeBlock, variables, withBlock, type BlockType, type CallFlow, type FlowGraph } from '@/lib/flows'
+import type { QueueItem } from '@/lib/queues'
 import { freeNumber, isLine, lineChanges, lineDestination } from '@/lib/lines'
 import { useSession } from '@/lib/session'
 import { hasUnsaved, setUnsaved } from '@/lib/unsaved'
@@ -60,6 +61,16 @@ function Editor({ flow, others }: { flow: CallFlow | null; others: CallFlow[] })
   } })
 
   const session = useSession()
+  // Queue names for queue blocks. Only people who may list queues get them; otherwise, or while loading or after a failure, the saved queue is kept as it is.
+  const canListQueues = session.can('queues.manage') || session.can('dialplans.manage')
+  const queues = useQuery({ queryKey: ['queues'], enabled: canListQueues, queryFn: async () => {
+    const response = await gatewayFetch('/v1/queues')
+    if (!response.ok) throw new Error('Could not load the queues.')
+    return response.json() as Promise<QueueItem[]>
+  } })
+  const queueNote = !canListQueues ? 'Your role cannot list queues, so the saved queue is kept.'
+    : queues.isPending ? 'Loading queues…'
+    : queues.error ? `${queues.error.message} The saved queue is kept.` : ''
   const pstn = (trunks.data ?? []).filter(isLine)
   // A new flow is offered a free number, so choosing one is not a chore.
   const number = typed ?? freeNumber([...others.map(item => item.number), ...(extensions.data ?? []).map(item => item.number)])
@@ -78,7 +89,7 @@ function Editor({ flow, others }: { flow: CallFlow | null; others: CallFlow[] })
 
   const block = graph.nodes.find(item => item.id === selected) ?? graph.nodes[0]
   const saves = variables(graph.nodes)
-  const problem = graph.nodes.map(item => blockProblem(item, saves)).find(Boolean)
+  const problem = graph.nodes.map(item => blockProblem(item, saves, queues.data)).find(Boolean)
   const blocked = !name.trim() ? 'Name the flow to save it.' : number.length < 2 ? 'Give it a number of at least 2 digits.' : problem ? `${problem} to save.` : ''
   const add = (type: BlockType, x?: number, y?: number) => {
     const id = nextId(graph.nodes)
@@ -163,12 +174,12 @@ function Editor({ flow, others }: { flow: CallFlow | null; others: CallFlow[] })
 
     <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,1fr)_17rem]">
       <div className="h-[60svh] min-h-96 overflow-hidden rounded-3xl border border-border bg-control-room/5 lg:h-auto">
-        <FlowCanvas graph={graph} selected={selected} onSelect={setSelected} onChange={setGraph} onDrop={add} />
+        <FlowCanvas graph={graph} selected={selected} queues={queues.data} onSelect={setSelected} onChange={setGraph} onDrop={add} />
       </div>
       <aside aria-label="Block settings" className="overflow-y-auto rounded-3xl border border-border bg-card p-4">
-        {block && <BlockInspector key={block.id} block={block} extensions={extensions.data ?? []} variables={saves} lines={(trunks.data ?? []).filter(trunk => !isLine(trunk))}
+        {block && <BlockInspector key={block.id} block={block} extensions={extensions.data ?? []} variables={saves} edges={graph.edges} queues={queues.data} queueNote={queueNote} lines={(trunks.data ?? []).filter(trunk => !isLine(trunk))}
           incoming={session.can('trunks.manage') ? { lines: pstn, chosen, dialsOut: graph.nodes.some(item => item.type === 'call'), goes: line => lineDestination(line, others), onChange: setPicked } : undefined}
-          onChange={next => setGraph({ ...graph, nodes: graph.nodes.map(item => item.id === next.id ? next : item) })}
+          onChange={next => setGraph(withBlock(graph, next))}
           onRemove={() => { const left = removeBlock(graph.nodes, graph.edges, block.id); setGraph({ nodes: left.blocks, edges: left.edges }); setSelected('start') }} />}
         {(extensions.error ?? trunks.error) && <p role="alert" className="mt-3 text-sm text-fault">{(extensions.error ?? trunks.error)?.message}</p>}
       </aside>

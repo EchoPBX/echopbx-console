@@ -20,6 +20,7 @@ function pageCrumbs(pathname: string): Crumb[] {
     case 'tenant-links': return [{ label: 'Tenant links' }]
     case 'users': return nested('Members', '/users', second && 'Member')
     case 'call-flows': return nested('Call flows', '/call-flows', second && 'Flow')
+    case 'queues': return nested('Queues', '/queues', second && 'Queue')
     case 'settings': return second === 'roles' ? [{ label: 'Roles' }] : [{ label: 'Not found' }]
     case 'platform':
       if (second === 'tenants') return nested('Tenants', '/platform/tenants', third && 'Tenant')
@@ -58,6 +59,7 @@ export function navSections(pathname: string, can: (permission: string) => boole
       ...when(can('trunks.manage'), 'Outside lines', '/outside-lines'),
       ...when(can('extensions.manage'), 'Tenant links', '/tenant-links'),
       ...when(can('dialplans.manage'), 'Call flows', '/call-flows'),
+      ...when(can('queues.manage'), 'Queues', '/queues'),
     ] },
     { label: 'Organization', items: [
       ...when(can('users.manage'), 'Members', '/users'),
