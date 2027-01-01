@@ -22,11 +22,13 @@ const help: Record<FlowBlock['type'], string> = {
   hangup: 'Ends the call.',
 }
 
-export function BlockInspector({ block, extensions, lines, variables, onChange, onRemove }: {
+export function BlockInspector({ block, extensions, lines, variables, incoming, onChange, onRemove }: {
   block: FlowBlock
   extensions: ExtensionItem[]
   lines: SIPTrunkItem[]
   variables: string[]
+  /** The PSTN lines that can come here; absent when the role cannot manage lines. */
+  incoming?: { lines: SIPTrunkItem[]; chosen: string[]; dialsOut: boolean; goes: (line: SIPTrunkItem) => string; onChange: (chosen: string[]) => void }
   onChange: (block: FlowBlock) => void
   onRemove: () => void
 }) {
@@ -58,6 +60,17 @@ export function BlockInspector({ block, extensions, lines, variables, onChange, 
       <p className="mt-1 text-sm text-muted-foreground">{help[block.type]}</p>
     </div>
     <FieldGroup className="gap-4">
+      {block.type === 'start' && incoming && <FieldSet>
+        <FieldLegend variant="label">Outside lines that come here</FieldLegend>
+        {incoming.lines.map(line => <Field key={line.id} orientation="horizontal" data-disabled={incoming.dialsOut}>
+          <Checkbox id={`line-${line.id}`} disabled={incoming.dialsOut} checked={incoming.chosen.includes(line.id)} onCheckedChange={on => incoming.onChange(toggle(incoming.chosen, line.id, on === true))} />
+          <FieldLabel htmlFor={`line-${line.id}`} className="flex-col items-start gap-0 font-normal">
+            <span>{line.name}</span>
+            <span className="text-xs text-muted-foreground">{incoming.goes(line)}</span>
+          </FieldLabel>
+        </Field>)}
+        <FieldDescription>{incoming.dialsOut ? 'This flow calls outside, so outside callers cannot reach it.' : incoming.lines.length ? 'Takes effect when you save.' : 'Add a line in Outside lines first.'}</FieldDescription>
+      </FieldSet>}
       {block.type === 'ring' && <FieldSet>
         <FieldLegend variant="label">Who rings</FieldLegend>
         <div className="max-h-56 space-y-2 overflow-y-auto">

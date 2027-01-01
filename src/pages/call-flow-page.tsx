@@ -11,7 +11,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { addable, blockLabels, blockProblem, newBlock, nextId, nextVariable, removeBlock, variables, type BlockType, type CallFlow, type FlowGraph } from '@/lib/flows'
-import { isLine } from '@/lib/lines'
+import { freeNumber, isLine, lineChanges, lineDestination } from '@/lib/lines'
+import { useSession } from '@/lib/session'
 import { hasUnsaved, setUnsaved } from '@/lib/unsaved'
 import { gatewayFetch } from '@/services/gateway'
 import type { ExtensionItem, SIPTrunkItem } from '@/types'
@@ -21,23 +22,25 @@ const blank: FlowGraph = { nodes: [newBlock('start', 'start', 0, 0, timezone)], 
 
 export function CallFlowRoute() {
   const { flowID = 'new' } = useParams()
-  const flows = useQuery({ queryKey: ['callFlows'], enabled: flowID !== 'new', queryFn: async () => {
+  const flows = useQuery({ queryKey: ['callFlows'], queryFn: async () => {
     const response = await gatewayFetch('/v1/call-flows')
     if (!response.ok) throw new Error('Could not load the call flow.')
     return response.json() as Promise<CallFlow[]>
   } })
-  if (flowID === 'new') return <Editor key="new" flow={null} />
+  if (flowID === 'new') return <Editor key="new" flow={null} others={flows.data ?? []} />
   const flow = flows.data?.find(item => item.id === flowID)
-  if (flow) return <Editor key={flow.id} flow={flow} />
+  if (flow) return <Editor key={flow.id} flow={flow} others={flows.data ?? []} />
   return <section className="py-6">{flows.isPending ? <Skeleton role="status" aria-label="Loading" className="h-96 w-full rounded-3xl" />
     : <p role="alert" className="text-sm text-muted-foreground">{flows.error?.message ?? 'This call flow does not exist.'} <Link className="text-connected hover:underline" to="/call-flows">Back to call flows</Link></p>}</section>
 }
 
-function Editor({ flow }: { flow: CallFlow | null }) {
+function Editor({ flow, others }: { flow: CallFlow | null; others: CallFlow[] }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [name, setName] = useState(flow?.name ?? '')
-  const [number, setNumber] = useState(flow?.number ?? '')
+  const [typed, setNumber] = useState<string | null>(flow?.number ?? null)
+  // The lines ticked in this editor; until one is, those that already come here.
+  const [picked, setPicked] = useState<string[] | null>(null)
   const [graph, setGraph] = useState<FlowGraph>(flow?.graph ?? blank)
   const [saved, setSaved] = useState(() => JSON.stringify([flow?.name ?? '', flow?.number ?? '', flow?.graph ?? blank]))
   const [selected, setSelected] = useState('start')
@@ -56,7 +59,14 @@ function Editor({ flow }: { flow: CallFlow | null }) {
     return response.json() as Promise<SIPTrunkItem[]>
   } })
 
-  const dirty = JSON.stringify([name, number, graph]) !== saved
+  const session = useSession()
+  const pstn = (trunks.data ?? []).filter(isLine)
+  // A new flow is offered a free number, so choosing one is not a chore.
+  const number = typed ?? freeNumber([...others.map(item => item.number), ...(extensions.data ?? []).map(item => item.number)])
+  const here = pstn.filter(line => !!flow && line.inboundNumber === flow.number).map(line => line.id)
+  const chosen = picked ?? here
+  const linesChanged = picked !== null && (picked.length !== here.length || picked.some(id => !here.includes(id)))
+  const dirty = linesChanged || JSON.stringify([name, typed ?? '', graph]) !== saved
   const blocker = useBlocker(({ currentLocation, nextLocation }) => hasUnsaved() && currentLocation.pathname !== nextLocation.pathname)
   useEffect(() => { setUnsaved(dirty); return () => setUnsaved(false) }, [dirty])
   useEffect(() => {
@@ -87,9 +97,21 @@ function Editor({ flow }: { flow: CallFlow | null }) {
       })
       if (!response.ok) throw new Error((await response.text()).trim() || 'Could not save the flow.')
       const next = await response.json() as CallFlow
-      setSaved(JSON.stringify([name, number, graph]))
+      setNumber(next.number)
+      setSaved(JSON.stringify([name, next.number, graph]))
+      const failed: string[] = []
+      if (session.can('trunks.manage')) {
+        for (const change of lineChanges(pstn, chosen, flow?.number ?? '', next.number)) {
+          const updated = await gatewayFetch(`/v1/sip-trunks/${change.line.id}`, {
+            method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: change.line.name, inboundNumber: change.number }),
+          })
+          if (!updated.ok) failed.push(`${change.line.name}: ${(await updated.text()).trim()}`)
+        }
+      }
+      await queryClient.invalidateQueries({ queryKey: ['sipTrunks'] })
+      setPicked(null)
       setUnsaved(false)
-      if (next.problem) setError(next.problem)
+      if (next.problem || failed.length) setError([next.problem, ...failed].filter(Boolean).join(' '))
       else toast.success(next.live ? `Saved. Dial ${next.number} to try it.` : 'Saved, but not running: tenant contexts are off.')
       await queryClient.invalidateQueries({ queryKey: ['callFlows'] })
       if (!flow) navigate(`/call-flows/${next.id}`, { replace: true })
@@ -145,6 +167,7 @@ function Editor({ flow }: { flow: CallFlow | null }) {
       </div>
       <aside aria-label="Block settings" className="overflow-y-auto rounded-3xl border border-border bg-card p-4">
         {block && <BlockInspector key={block.id} block={block} extensions={extensions.data ?? []} variables={saves} lines={(trunks.data ?? []).filter(trunk => !isLine(trunk))}
+          incoming={session.can('trunks.manage') ? { lines: pstn, chosen, dialsOut: graph.nodes.some(item => item.type === 'call'), goes: line => lineDestination(line, others), onChange: setPicked } : undefined}
           onChange={next => setGraph({ ...graph, nodes: graph.nodes.map(item => item.id === next.id ? next : item) })}
           onRemove={() => { const left = removeBlock(graph.nodes, graph.edges, block.id); setGraph({ nodes: left.blocks, edges: left.edges }); setSelected('start') }} />}
         {(extensions.error ?? trunks.error) && <p role="alert" className="mt-3 text-sm text-fault">{(extensions.error ?? trunks.error)?.message}</p>}
