@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { BellIcon, ChevronDown, Clock3, PhoneCall, PhoneIncoming, PhoneMissed, Phone, Volume2 } from 'lucide-react'
 import { CallHistory } from '@/components/calls/call-history'
+import { MyQueuesPanel } from '@/components/phone/queue-toggle'
 import { ContactAvatar } from '@/components/contact-avatar'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
@@ -93,6 +94,8 @@ export function CallDeskPage({ userName, system, canSeeCalls, canOpenAddressBook
     </div>
 
     {canSeeCalls && <Today />}
+
+    <MyQueuesPanel />
 
     <div className="grid items-start gap-6 @4xl:grid-cols-[minmax(0,1fr)_20rem]">
       <Card className="min-w-0 shadow-none">

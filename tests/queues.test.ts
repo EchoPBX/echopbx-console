@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { queueProblem, queueSettingsOf, keepCandidates, allowedInSave, saveNotice, type QueueSettings } from '../src/lib/queues'
+import { queueProblem, queueSettingsOf, keepCandidates, allowedInSave, saveNotice, canPause, myQueueNote, myQueueChange, knownMyQueues, problemText, type MyQueue, type QueueSettings } from '../src/lib/queues'
 import { navSections, routeCrumbs } from '../src/lib/navigation'
 
 const valid: QueueSettings = { name: 'Support', number: '600', strategy: 'ringall', ringSeconds: 20, retrySeconds: 5, wrapupSeconds: 10, maxCallers: 0, autopauseAfter: 0, music: 'default' }
@@ -132,5 +132,49 @@ describe('the answer to a save', () => {
   test('a queue saved but not running says why, as a warning', () => {
     expect(saveNotice({ live: false, problem: 'Asterisk was not updated' })).toEqual({ tone: 'warning', text: 'Asterisk was not updated' })
     expect(saveNotice({ live: false })).toEqual({ tone: 'warning', text: 'Saved but not running: switch tenant contexts on in the gateway.' })
+  })
+})
+
+describe('my queues on the call desk', () => {
+  const row = (changes: Partial<MyQueue> = {}): MyQueue => ({ queueId: 'q1', name: 'Support', extensionId: 'e1', extension: '2001', joined: false, paused: false, reachable: false, ...changes })
+
+  test('pause is disabled until the extension has joined', () => {
+    expect(canPause(row())).toBe(false)
+    expect(canPause(row({ joined: true }))).toBe(true)
+  })
+
+  test('a joined extension with no reachable phone is told it will not be rung', () => {
+    expect(myQueueNote(row({ joined: true, reachable: false }))).toBe('Joined, but your phone is not connected: you will not be rung.')
+  })
+
+  test('no note when the phone is reachable, or when not joined', () => {
+    expect(myQueueNote(row({ joined: true, reachable: true }))).toBe('')
+    expect(myQueueNote(row({ joined: false, reachable: false }))).toBe('')
+  })
+
+  test('joining and leaving keep the row paused state, as the queue page does', () => {
+    expect(myQueueChange(row({ paused: true }), 'join')).toEqual({ path: '/v1/me/queues/q1/extensions/e1', body: { joined: true, paused: true } })
+    expect(myQueueChange(row({ joined: true }), 'leave')).toEqual({ path: '/v1/me/queues/q1/extensions/e1', body: { joined: false, paused: false } })
+  })
+
+  test('pausing and resuming send joined as true with the new paused value', () => {
+    expect(myQueueChange(row({ joined: true }), 'pause').body).toEqual({ joined: true, paused: true })
+    expect(myQueueChange(row({ joined: true, paused: true }), 'resume').body).toEqual({ joined: true, paused: false })
+  })
+
+  test('ids are encoded in the path', () => {
+    expect(myQueueChange(row({ queueId: 'a/b', extensionId: 'c d' }), 'join').path).toBe('/v1/me/queues/a%2Fb/extensions/c%20d')
+  })
+
+  test('rows from a failed fetch are never shown, even the last good ones', () => {
+    expect(knownMyQueues({ data: [row({ joined: true })], isError: true })).toEqual([])
+    expect(knownMyQueues({ data: undefined, isError: false })).toEqual([])
+    expect(knownMyQueues({ data: [row()], isError: false })).toHaveLength(1)
+  })
+
+  test('a server problem is shown in its own words, with a fallback for an empty or HTML body', () => {
+    expect(problemText('that queue does not exist\n', 'Could not change')).toBe('that queue does not exist')
+    expect(problemText('', 'Could not change')).toBe('Could not change')
+    expect(problemText('<!doctype html><html></html>', 'Could not change')).toBe('Could not change')
   })
 })

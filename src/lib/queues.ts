@@ -94,3 +94,49 @@ export function saveNotice(saved: { live: boolean; problem?: string }): { tone: 
   if (saved.live) return { tone: 'success', text: 'Queue saved.' }
   return { tone: 'warning', text: saved.problem || 'Saved but not running: switch tenant contexts on in the gateway.' }
 }
+
+/** One of the signed-in person's extensions in a queue, as GET /v1/me/queues returns it. */
+export type MyQueue = {
+  queueId: string
+  name: string
+  extensionId: string
+  extension: string
+  joined: boolean
+  paused: boolean
+  reachable: boolean
+}
+
+export type MyQueueAction = 'join' | 'leave' | 'pause' | 'resume'
+
+/** The rows that may be shown or acted on. After a failed fetch nothing is known, so nothing is shown. */
+export function knownMyQueues(query: { data: MyQueue[] | undefined; isError: boolean }): MyQueue[] {
+  return query.isError ? [] : query.data ?? []
+}
+
+/** Pausing needs the extension to be joined first. */
+export const canPause = (row: MyQueue) => row.joined
+
+/** Shown under a joined row whose phone the gateway cannot ring. */
+export function myQueueNote(row: MyQueue): string {
+  return row.joined && !row.reachable ? 'Joined, but your phone is not connected: you will not be rung.' : ''
+}
+
+/**
+ * The PUT for one change to a row. The gateway wants both flags every time, so the one not being changed
+ * is kept as the row has it. Pausing is only meaningful while joined.
+ */
+export function myQueueChange(row: MyQueue, action: MyQueueAction): { path: string; body: { joined: boolean; paused: boolean } } {
+  const path = `/v1/me/queues/${encodeURIComponent(row.queueId)}/extensions/${encodeURIComponent(row.extensionId)}`
+  switch (action) {
+    case 'join': return { path, body: { joined: true, paused: row.paused } }
+    case 'leave': return { path, body: { joined: false, paused: row.paused } }
+    case 'pause': return { path, body: { joined: true, paused: true } }
+    case 'resume': return { path, body: { joined: true, paused: false } }
+  }
+}
+
+/** The server's words for a failed request, or the fallback when it sent none or an HTML error page. */
+export function problemText(body: string, fallback: string): string {
+  const text = body.trim()
+  return text === '' || text.startsWith('<!') ? fallback : text
+}
