@@ -38,7 +38,7 @@ describe('tenant links navigation', () => {
 
   test('the item sits in the phone system section after outside lines', () => {
     const section = navSections('/', allowAll).find(item => item.label === 'Phone system')
-    expect(section?.items.map(item => item.title)).toEqual(['Extensions', 'Outside lines', 'Tenant links', 'Call flows'])
+    expect(section?.items.map(item => item.title)).toEqual(['Extensions', 'Outside lines', 'Tenant links', 'Call flows', 'Queues'])
     expect(section?.items.find(item => item.title === 'Tenant links')?.url).toBe('/tenant-links')
   })
 
